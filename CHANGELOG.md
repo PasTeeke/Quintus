@@ -1,5 +1,11 @@
 # Changements
 
+## Non publié
+
+- L'assistant IA n'a plus de modèle choisi d'avance : donnez son nom dans les réglages avant de l'activer. Une installation existante garde le sien.
+- `docs/REGLAGES.md` liste tous les réglages, avec leur valeur d'origine et leurs limites.
+- README refait : visite guidée en images, schéma, cas d'usage, API, questions fréquentes et glossaire.
+
 ## 2.4.0
 
 - Les CVE déjà exploitées par des pirates (liste CISA KEV) passent en tête des constats, avec une gravité relevée et des points en plus. Le score EPSS indique la probabilité d'exploitation sous 30 jours. Le score d'un actif peut donc monter après la mise à jour.

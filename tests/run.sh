@@ -28,7 +28,8 @@ check "aucun .env versionné" no_env
 check "chaque variable de .env.example est décrite dans le README" env_documented
 check "scripts shell valides" bash -c 'for f in $(git ls-files "*.sh"); do bash -n "$f" || exit 1; done'
 check "tests unitaires" node --test --test-reporter=dot tests/*.test.mjs
-if [ -d backend/node_modules ]; then check "réglages et constats" npm --prefix backend test --silent -- --test-reporter=dot
+settings_documented(){ local before; before=$(cat docs/REGLAGES.md); node scripts/reglages.mjs && [ "$before" = "$(cat docs/REGLAGES.md)" ]; }
+if [ -d backend/node_modules ]; then check "docs/REGLAGES.md à jour" settings_documented; check "réglages et constats" npm --prefix backend test --silent -- --test-reporter=dot
 else echo "passé  réglages et constats (npm install dans backend)"; fi
 if docker compose version >/dev/null 2>&1; then check "fichiers Compose valides" compose_valid
 else echo "passé  fichiers Compose (Docker absent)"; fi

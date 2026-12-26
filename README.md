@@ -6,7 +6,32 @@ Quintus liste ce que votre organisation expose sur Internet, le scanne et vous p
 
 ![Carte de la surface : la cible, son adresse, ses ports, ses services et ses failles](docs/images/quintus-carte.jpg)
 
-Sommaire : [Fonctions](#fonctions) · [Installer](#installer) · [Première connexion](#première-connexion) · [Utiliser](#utiliser) · [Ouvrir l'accès](#ouvrir-laccès) · [Configurer](#configurer) · [Comptes](#comptes-et-droits) · [Louloute](#relier-à-louloute) · [Sauvegarder](#sauvegarder-et-restaurer) · [Mettre à jour](#mettre-à-jour) · [Dépannage](#dépannage) · [Sécurité](#sécurité-et-limites)
+## Sommaire
+
+- [Fonctions](#fonctions)
+- [Cas d'usage](#cas-dusage)
+- [Comment ça marche](#comment-ça-marche)
+- [Installer](#installer)
+- [Première connexion](#première-connexion)
+- [Utiliser](#utiliser)
+- [Visite guidée](#visite-guidée)
+- [Ouvrir l'accès](#ouvrir-laccès)
+- [Configurer](#configurer)
+- [Comptes et droits](#comptes-et-droits)
+- [Relier à Louloute](#relier-à-louloute)
+- [Sauvegarder et restaurer](#sauvegarder-et-restaurer)
+- [Mettre à jour](#mettre-à-jour)
+- [Arrêter ou désinstaller](#arrêter-ou-désinstaller)
+- [API](#api)
+- [Dépannage](#dépannage)
+- [Questions fréquentes](#questions-fréquentes)
+- [Sécurité et limites](#sécurité-et-limites)
+- [Commandes utiles](#commandes-utiles)
+- [Contenu du dépôt](#contenu-du-dépôt)
+- [Glossaire](#glossaire)
+- [Documentation](#documentation)
+- [Travailler sur le code](#travailler-sur-le-code)
+- [Licence](#licence)
 
 ## Fonctions
 
@@ -26,7 +51,71 @@ Sommaire : [Fonctions](#fonctions) · [Installer](#installer) · [Première conn
 
 Chaque actif reçoit un score de risque, avec son historique. Un rapport s'exporte en JSON, en CSV, ou en PDF par l'impression du navigateur.
 
-![Liste des constats de tous les actifs, avec un conseil pour chacun](docs/images/quintus-constats.jpg)
+## Cas d'usage
+
+**Une petite entreprise qui veut savoir ce qu'elle expose.** Ajoutez votre domaine, gardez le profil Standard et la fréquence quotidienne. Regardez la page Constats une fois par semaine. Commencez par les étiquettes « Déjà exploitée ».
+
+**Un hébergeur ou une équipe informatique.** Créez un actif par serveur avec des tags. Donnez un responsable à chaque constat. Le filtre « En retard » sert d'ordre du jour.
+
+**Une marque souvent imitée.** Sur la fiche du domaine, montez le niveau du typosquatting. Ajoutez vos autres noms, et déclarez les domaines qui vous appartiennent déjà pour qu'ils ne soient plus signalés.
+
+**Un site fragile ou en production.** Choisissez le profil Lent et une plage horaire de nuit. Prévenez l'exploitant avant le premier passage.
+
+**Avant une mise en ligne.** Lancez une analyse Approfondi depuis *Analyser*, corrigez, puis recommencez.
+
+## Comment ça marche
+
+```mermaid
+flowchart LR
+  N[Navigateur] -->|port 8000| Q[quintus<br>interface, API, planificateur]
+  Q --> B[(quintus-db<br>PostgreSQL)]
+  Q --> O[nmap, nuclei, nikto,<br>ffuf, subfinder, gowitness]
+  O --> C[Vos actifs]
+  Q --> S[Sources publiques]
+  Q -. facultatif .-> L[Louloute]
+  Q -. facultatif .-> A[Slack, Teams, e-mail]
+```
+
+1. Le planificateur regarde quels actifs et quels modules sont à refaire. Un scan lancé à la main passe par la même file.
+2. Les modules tournent, en même temps ou un par un selon les réglages.
+3. Quintus rassemble les résultats dans un rapport, calcule le score et le compare au rapport précédent.
+4. Les différences deviennent des changements, puis une alerte si leur gravité dépasse le seuil choisi.
+
+| Conteneur | Rôle | Port | Données |
+|---|---|---|---|
+| `quintus` | Interface, API, outils de scan | 8000, sur la machine seulement | Volume `quintus_data` : captures et fichiers des outils |
+| `quintus-db` | Base PostgreSQL 16 | aucun port publié | Volume `quintus_db_data` |
+
+L'image contient tous les outils de scan. Elle se construit sur les processeurs x86-64 et ARM64.
+
+### Ce que voit la cible
+
+| Module | Contact avec la cible |
+|---|---|
+| WHOIS, crt.sh, réputation, Shodan, Censys, exploits | Aucun : seules des bases publiques sont lues |
+| DNS, domaines sosies | Requêtes DNS |
+| Sous-domaines | Sources publiques, puis des milliers de requêtes DNS si « Tester une liste de noms » est actif |
+| Ports, TLS, web, captures | Connexions à vos serveurs, visibles dans leurs journaux |
+| Répertoires (ffuf) | Des milliers de requêtes web |
+| Vulnérabilités (nuclei, nikto) | Requêtes intrusives, coupées au départ |
+
+### Adresses contactées sur Internet
+
+Si votre pare-feu filtre les sorties, voici ce que Quintus appelle, en plus de vos actifs.
+
+| Adresse | Pourquoi | Ce qui part |
+|---|---|---|
+| Serveurs WHOIS, `rdap.org`, `data.iana.org` | Propriété et dates des domaines | Le domaine |
+| `crt.sh` | Certificats publics | Le domaine |
+| Sources de subfinder | Sous-domaines | Le domaine |
+| `internetdb.shodan.io` | Réputation d'une adresse | L'adresse IP |
+| `services.nvd.nist.gov` | Failles d'un logiciel | Le nom et la version du logiciel |
+| `www.cisa.gov` | Liste KEV | Rien |
+| `api.first.org` | Score EPSS | Les numéros de CVE |
+| `threatfox-api.abuse.ch`, `urlhaus-api.abuse.ch` | Réputation, avec une clé | La cible |
+| `api.shodan.io`, `search.censys.io` | Avec une clé | L'adresse IP |
+
+La construction de l'image télécharge aussi des paquets Debian et npm, et depuis GitHub des programmes et les modèles nuclei.
 
 ## Installer
 
@@ -132,6 +221,141 @@ Pour aller plus doucement : pause entre les requêtes, pause entre les modules, 
 *Administration → Réglages → Alertes* : Slack, Mattermost, Discord, Teams, un webhook JSON ou l'e-mail. Un message par série de scans regroupe les changements à partir de la gravité choisie.
 
 Le détail de chaque réglage est dans [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+### Comprendre le score
+
+Le score va de 0 à 100. Il additionne des points, tous modifiables dans *Administration → Réglages → Score de risque*. Valeurs d'origine :
+
+| Constat | Points |
+|---|---|
+| Vulnérabilité critique | 40 |
+| Vulnérabilité élevée | 22 |
+| Vulnérabilité moyenne | 10 |
+| Vulnérabilité faible | 4 |
+| Faille déjà exploitée | 20, comptés deux fois au plus |
+| Exploits publics | 30 au plus |
+| Présence sur abuse.ch | 25 |
+| Certificat expiré | 20 |
+| Certificat bientôt expiré | 8 |
+| Version TLS obsolète | 8 |
+| Trop de ports ouverts | 6 |
+| En-têtes de sécurité absents | 5 |
+| Domaine sosie récent | 5 |
+| SPF ou DMARC absent | 4 |
+
+Ignorer un constat retire ses points. Changer une valeur recalcule aussitôt tous les scores.
+
+### Profils fournis
+
+| Profil | Modules | Durée |
+|---|---|---|
+| Discret | WHOIS, DNS, crt.sh, sous-domaines, domaines sosies, réputation | Courte, sans scan de la cible |
+| Standard | WHOIS, DNS, ports, TLS, web, crt.sh, exploits, réputation | Quelques minutes |
+| Approfondi | Tout, sauf Shodan et Censys. Les 65 535 ports sont testés | Plus d'une heure possible |
+| Lent | Ports, TLS, web, répertoires, vulnérabilités, un module à la fois | Des heures |
+| Surveillance | La liste de `QUINTUS_MONITOR_MODULES`, sinon celle d'origine | Selon les actifs |
+
+La liste complète des réglages, avec leurs valeurs d'origine et leurs limites, est dans [docs/REGLAGES.md](docs/REGLAGES.md).
+
+## Visite guidée
+
+Les captures montrent des données fictives.
+
+### Tableau de bord
+
+![Tableau de bord : nombre d'actifs, scores et changements récents](docs/images/quintus-tableau.jpg)
+
+La page d'accueil répond à deux questions : quel actif est le plus à risque, et qu'est-ce qui a changé depuis hier. Le bandeau rappelle si les scans automatiques tournent.
+
+### Analyser une cible
+
+![Formulaire d'analyse : cible, profondeur et autorisation](docs/images/quintus-analyser.jpg)
+
+Tapez un domaine, une adresse IP ou une URL, puis choisissez une profondeur. « Choisir les modules un par un » ouvre la liste complète. La case d'autorisation est obligatoire. Une cible analysée ici n'est pas suivie ensuite : pour cela, ajoutez-la aux actifs.
+
+### Actifs
+
+![Ajout d'actifs et liste des actifs suivis](docs/images/quintus-actifs.jpg)
+
+Collez plusieurs cibles d'un coup, une par ligne. Chaque actif peut avoir un libellé, des tags, un profil et une fréquence. L'interrupteur « Surveillé » le sort des scans automatiques sans effacer son historique.
+
+### Fiche d'un actif
+
+![Fiche d'un actif : score, modules, chiffres et constats](docs/images/quintus-actif.jpg)
+
+La fiche réunit le score, les réglages propres à l'actif, le résumé du dernier scan, les constats, la carte, puis le détail de chaque module. « Scanner maintenant » n'attend pas l'heure prévue.
+
+### Carte de la surface
+
+![Carte : cible, adresse, ports, services et failles](docs/images/quintus-carte.jpg)
+
+La carte part de la cible et descend vers les adresses, les ports, les services et les failles. Un point rouge signale une faille grave. Un clic sur un élément montre son détail. Au-delà de huit éléments du même type, ils sont réunis dans une seule case, qu'un clic ouvre.
+
+### Réglage à la carte
+
+![Modules d'un actif avec leur niveau et leur délai](docs/images/quintus-regler.jpg)
+
+Le bouton « Régler » d'une fiche ouvre ce tableau. Chaque module s'active, reçoit un niveau et son propre délai. « Détails » donne accès à ses réglages fins.
+
+### Constats
+
+![Liste des constats, les failles déjà exploitées en tête](docs/images/quintus-constats.jpg)
+
+Tous les problèmes de tous les actifs, sur une page. L'étiquette rouge « Déjà exploitée » vient de la liste KEV de la CISA. Le pourcentage est le score EPSS. Les filtres portent sur le suivi, la gravité et le type, et la liste s'exporte en CSV.
+
+### Suivi d'un constat
+
+![Un constat ouvert : responsable, échéance et bouton « Marquer corrigé »](docs/images/quintus-suivi.jpg)
+
+Ouvrez « À faire » pour confier le constat à quelqu'un et lui donner une date. Le scan suivant vérifie une correction annoncée.
+
+### Surveillance
+
+![Changements détectés d'un scan à l'autre](docs/images/quintus-surveillance.jpg)
+
+Le fil des changements : port ouvert ou fermé, sous-domaine apparu, certificat proche de sa fin. La période se choisit en haut à droite.
+
+### Dorking
+
+![Requêtes Google prêtes pour un domaine](docs/images/quintus-dorking.jpg)
+
+Des requêtes qui trouvent ce que Google a indexé par erreur : fichiers de configuration, sauvegardes, pages d'administration. Quintus prépare les liens, c'est vous qui les ouvrez.
+
+### Réglages
+
+![Réglages de la recherche de vulnérabilités](docs/images/quintus-reglages.jpg)
+
+Les réglages sont rangés par thème, avec une recherche en haut. « Remettre la valeur d'origine » apparaît sous ce que vous avez changé. « Exporter » et « Importer » copient la configuration d'une installation à l'autre, sans les clés ni les mots de passe.
+
+### Délais par module
+
+![Délai propre à chaque module](docs/images/quintus-delais.jpg)
+
+Un module peut passer moins souvent que les autres. Laissez 0 pour le lancer à chaque scan automatique.
+
+### Profils
+
+![Les profils de scan fournis](docs/images/quintus-profils.jpg)
+
+Un profil est une liste de modules et de valeurs. Modifiez ceux qui sont fournis, copiez-les ou créez les vôtres.
+
+### Alertes
+
+![Réglages des alertes : messagerie, webhook, e-mail](docs/images/quintus-alertes.jpg)
+
+Choisissez la gravité à partir de laquelle prévenir, puis la messagerie ou l'e-mail. Un bouton envoie un message d'essai.
+
+### Utilisateurs
+
+![Comptes locaux et rôles](docs/images/quintus-utilisateurs.jpg)
+
+Création des comptes, rôle et suspension. Une suspension prend effet tout de suite.
+
+### Mode sombre
+
+![Le tableau de bord en mode sombre](docs/images/quintus-sombre.jpg)
+
+Le bouton en bas du menu change de thème. Le choix est gardé dans le navigateur. L'interface s'adapte aussi au téléphone.
 
 ## Ouvrir l'accès
 
@@ -356,6 +580,33 @@ docker compose down -v    # tout supprimer, données comprises
 
 La dernière commande est définitive.
 
+## API
+
+L'interface passe par une API JSON que vous pouvez appeler. Les exemples utilisent `curl` et `jq`. Demandez un jeton, puis envoyez-le dans chaque requête :
+
+```bash
+JETON=$(curl -s http://localhost:8000/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"vous@exemple.fr","password":"votre mot de passe"}' | jq -r .token)
+
+curl -s http://localhost:8000/api/assets -H "Authorization: Bearer $JETON"
+```
+
+| Requête | Effet |
+|---|---|
+| `GET /api/assets` | Liste des actifs et de leur score |
+| `POST /api/assets` | Ajoute des actifs : `{"targets":["exemple.fr"]}` |
+| `GET /api/assets/:id` | Fiche d'un actif |
+| `POST /api/assets/:id/scan` | Lance un scan de cet actif |
+| `POST /api/scan` | Analyse une cible : `{"target":"exemple.fr","profile":"standard","authorized":true}` |
+| `GET /api/scans`, `GET /api/scans/:id` | Scans et rapport complet |
+| `POST /api/scans/:id/stop` | Arrête un scan et garde ce qui est fini |
+| `GET /api/findings` | Tous les constats |
+| `PUT /api/findings/followup` | Responsable, échéance, correction |
+| `GET /api/monitoring/recap` | Changements récents |
+| `GET /api/health` | État du serveur, sans jeton |
+
+Le jeton a les droits du compte et une durée limitée, fixée par `JWT_EXPIRES`.
+
 ## Dépannage
 
 Commencez par le journal :
@@ -391,19 +642,98 @@ docker compose exec backend node -e '
     .finally(() => process.exit())' vous@exemple.fr 'nouveau mot de passe'
 ```
 
+## Questions fréquentes
+
+**Ai-je le droit de scanner n'importe quel site ?**
+Non. Scannez ce qui vous appartient, ou ce que son propriétaire vous a autorisé par écrit. Un hébergeur peut aussi avoir ses propres règles.
+
+**Un scan peut-il faire tomber mon site ?**
+C'est rare avec le profil Standard. Le niveau Maximum, ffuf et nikto envoient beaucoup de requêtes : sur un site fragile, prenez le profil Lent.
+
+**Faut-il des clés API ?**
+Non. Elles ajoutent des sources (Shodan, Censys, abuse.ch) ou accélèrent la lecture des failles (NVD).
+
+**Puis-je scanner mon réseau interne ?**
+Oui pour les ports, à condition que le conteneur puisse joindre ce réseau. Les modules qui lisent des sources publiques ne trouveront rien.
+
+**Pourquoi une CVE s'affiche alors que mon logiciel est à jour ?**
+Le rapprochement se fait sur le nom et la version annoncés. Certaines distributions corrigent sans changer le numéro. Vérifiez, puis utilisez « Ignorer » avec un motif.
+
+**Combien de temps les rapports sont-ils gardés ?**
+Sans limite au départ. *Réglages → Général → Garder les rapports* fixe une durée. Les dix derniers de chaque actif restent toujours.
+
+**Un constat est passé en « Corrigé » alors que je n'ai rien fait.**
+Le dernier scan ne l'a plus vu. Si le serveur était éteint à ce moment, il reviendra en « Revenu ».
+
+**Peut-on se passer d'Internet ?**
+L'installation en a besoin. Ensuite, les ports, TLS, web et répertoires marchent sans. Les modules qui lisent des sources publiques non.
+
 ## Sécurité et limites
 
 - Quintus n'a pas reçu d'audit de sécurité externe. Ne l'exposez pas à tout Internet : un VPN ou une liste d'adresses permises suffit à une équipe.
 - Les clés API et mots de passe saisis à l'écran sont en clair dans la base. Protégez vos sauvegardes.
 - Pas de double authentification.
-- L'assistant IA est coupé au départ. Activé, il envoie le contenu du rapport au fournisseur choisi.
+- L'assistant IA est coupé au départ. Pour l'activer, choisissez un fournisseur, un modèle et une clé dans *Administration → IA*. Activé, il envoie le contenu du rapport au fournisseur choisi.
 - Un scan automatique ne remplace pas un test d'intrusion : l'absence de constat ne prouve pas l'absence de faille.
 
 Plus de détails : [docs/SECURITY.md](docs/SECURITY.md).
 
+## Commandes utiles
+
+À lancer depuis le dossier du dépôt.
+
+| Commande | Effet |
+|---|---|
+| `./install.sh` | Crée `.env`, construit les images, démarre et affiche les identifiants |
+| `DOMAIN=quintus.exemple.fr ./install.sh --https` | Pareil, avec un certificat Let's Encrypt |
+| `./install.sh --proxy` | Pareil, derrière un proxy en conteneur |
+| `./backup.sh [dossier]` | Fait une archive de la base, des fichiers et du `.env` |
+| `./restore.sh <archive>` | Remet une archive, après avoir sauvegardé l'état actuel |
+| `./update.sh` | Sauvegarde, installe la nouvelle version, et revient en arrière si elle ne répond pas |
+| `./link.sh` | Relie Quintus et Louloute installés sur la même machine |
+| `docker compose ps` | État des conteneurs |
+| `docker compose logs -f backend` | Journal en direct, Ctrl+C pour sortir |
+| `docker compose restart backend` | Redémarre sans relire `.env` |
+| `docker compose up -d` | Applique un changement du `.env` |
+| `curl http://localhost:8000/api/health` | Répond quand l'application tourne |
+
+## Contenu du dépôt
+
+| Chemin | Rôle |
+|---|---|
+| `backend/src/` | Code du serveur |
+| `backend/src/options.js` | Liste des réglages, lue par l'écran, les profils et les scans |
+| `backend/src/recon/` | Un appel par outil de scan, le calcul du score et la comparaison des rapports |
+| `backend/prisma/schema.prisma` | Tables de la base |
+| `backend/public/` | Interface web, polices et bibliothèques, servies sans CDN |
+| `docs/` | Guides détaillés |
+| `docker-compose.yml` | Installation de base |
+| `docker-compose.https.yml`, `Caddyfile` | HTTPS automatique avec Caddy |
+| `docker-compose.together.yml` | Installation derrière un proxy en conteneur |
+| `docker-compose.solo.yml`, `.shared.yml`, `.lan.yml`, `.behind-proxy.yml` | Autres montages, expliqués dans [Déploiement](docs/DEPLOYMENT.md) |
+| `.env.example` | Modèle de configuration, à copier en `.env` |
+| `tests/run.sh` | Vérifications lancées aussi par GitHub |
+| `CHANGELOG.md` | Ce qui change à chaque version |
+
+## Glossaire
+
+| Mot | Sens |
+|---|---|
+| Actif | Domaine, adresse IP ou URL que vous suivez |
+| CVE | Numéro public d'une faille connue |
+| CVSS | Note de gravité d'une faille, de 0 à 10 |
+| DMARC, SPF | Enregistrements DNS qui limitent l'usurpation de vos e-mails |
+| EASM | Gestion de la surface d'attaque externe |
+| EPSS | Probabilité qu'une faille soit exploitée dans les 30 jours |
+| KEV | Liste des failles dont l'exploitation est constatée |
+| Module | Une étape de scan : ports, TLS, web… |
+| Profil | Choix de modules et de réglages, réutilisable |
+| Typosquatting | Enregistrement de noms proches du vôtre pour tromper |
+
 ## Documentation
 
 - [Configuration](docs/CONFIGURATION.md) : réglages, profils, alertes, annuaire
+- [Tous les réglages](docs/REGLAGES.md) : valeurs d'origine et limites
 - [Déploiement](docs/DEPLOYMENT.md) : autres montages, diagnostic des outils
 - [Architecture](docs/ARCHITECTURE.md)
 - [Sécurité](docs/SECURITY.md)

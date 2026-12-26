@@ -923,7 +923,7 @@ ADMIN.ai = async function(b){
     <div class="notice sm">Analyse en langage naturel des rapports. Désactivé par défaut. La clé est stockée côté serveur et n'est jamais renvoyée à l'interface.</div>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="aiEn" ${cfg.enabled?"checked":""}> Activer l'assistant IA</label>
     <div class="row"><div class="field"><label>Fournisseur</label><select id="aiProv"><option value="anthropic" ${cfg.provider==="anthropic"?"selected":""}>Anthropic</option><option value="openai" ${cfg.provider==="openai"?"selected":""}>Compatible OpenAI</option></select></div>
-      <div class="field"><label>Modèle</label><input id="aiModel" value="${esc(cfg.model||"")}"></div></div>
+      <div class="field"><label>Modèle</label><input id="aiModel" placeholder="nom du modèle chez votre fournisseur" value="${esc(cfg.model||"")}"></div></div>
     <div class="field"><label>URL de base (compatible OpenAI, optionnel)</label><input id="aiBase" value="${esc(cfg.base_url||"")}" placeholder="https://api.exemple.com/v1"></div>
     <div class="field"><label>Clé API ${cfg.has_key?`<span class="ok">(une clé est enregistrée)</span>`:""}</label><input id="aiKey" type="password" placeholder="${cfg.has_key?"•••••••• (laisser vide pour conserver)":"sk-…"}"></div>
     <button class="btn" id="saveAi">Enregistrer</button> <button class="ghost sm2" id="testAi">Tester</button><div id="aiMsg" class="msg"></div></div>`;

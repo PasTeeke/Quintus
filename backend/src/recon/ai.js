@@ -25,7 +25,8 @@ export async function assist(report, question) {
   if (s.ai_enabled !== "true") throw new Error("Le module IA est désactivé.");
   if (!s.ai_api_key) throw new Error("Aucune clé API configurée.");
 
-  const model = s.ai_model || "";
+  const model = s.ai_model;
+  if (!model) throw new Error("Aucun modèle configuré : indiquez son nom dans les réglages IA.");
   const userMsg =
     "Rapport :\n```json\n" + JSON.stringify(report).slice(0, 18000) + "\n```" +
     (question ? `\n\nQuestion : ${question}` : "");
