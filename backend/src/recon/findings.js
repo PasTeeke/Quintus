@@ -2,6 +2,10 @@
 const okData = (m) => (m && m.status === "ok" ? m.data : null);
 export const exploitKey = (e) => `exploit:${e.cve || e.id || e.title}`;
 export const vulnKey = (v) => `vuln:${v.name}@${v.matched_at || ""}`;
+// Module qui a produit un constat.
+const MODULE = { vuln: "vulns", port: "ports", mail: "dns", exploit: "exploits" };
+export const moduleOf = (f) => (f.key.startsWith("shodan:") ? "reputation" : MODULE[f.kind] || f.kind);
+const cveOf = (s) => /CVE-\d{4}-\d{4,}/i.exec(s || "")?.[0].toUpperCase() || null;
 export const daysLeft = (cert, from = Date.now()) => Math.floor((new Date(cert.not_after) - from) / 86400000);
 
 // État connu d'un actif : pour chaque module, le résultat le plus récent qui a abouti.
@@ -19,12 +23,19 @@ export function mergeReports(reports) {
   return merged;
 }
 
-export function assess(report, o, ignored = new Set()) {
+// threats : { kev: { CVE: {added, ransomware} }, epss: { CVE: 0 à 1 } }
+export function assess(report, o, ignored = new Set(), threats = { kev: {}, epss: {} }) {
   const mods = report.modules || {};
   const findings = [];
   const factors = [];
-  const add = (key, kind, severity, title, detail, advice) => {
-    const f = { key, kind, severity, title, detail: detail || null, advice, ignored: ignored.has(key) };
+  const exploited = new Set();
+  const add = (key, kind, severity, title, detail, advice, cveText) => {
+    const cve = cveOf(cveText), kev = threats.kev[cve] || null, epss = threats.epss[cve] ?? null;
+    // Une faille vue sur place et déjà exploitée passe en critique. Un simple rapprochement de version peut être faux : il s'arrête à « élevée ».
+    if (kev && kind === "vuln") severity = "critical";
+    else if ((kev || (epss != null && epss * 100 >= o.epss_min)) && severity !== "critical") severity = "high";
+    const f = { key, kind, severity, title, detail: detail || null, advice, ignored: ignored.has(key), cve, kev, epss };
+    if (kev && !f.ignored) exploited.add(cve);
     findings.push(f);
     return !f.ignored;
   };
@@ -57,20 +68,22 @@ export function assess(report, o, ignored = new Set()) {
 
   const count = {};
   for (const v of okData(mods.vulns) || [])
-    if (add(vulnKey(v), "vuln", v.severity, v.name, v.matched_at, "Consultez la référence de cette faille, puis mettez à jour ou reconfigurez le service.")) count[v.severity] = (count[v.severity] || 0) + 1;
+    if (add(vulnKey(v), "vuln", v.severity, v.name, v.matched_at, "Consultez la référence de cette faille, puis mettez à jour ou reconfigurez le service.", `${v.template || ""} ${v.name}`)) count[v.severity] = (count[v.severity] || 0) + 1;
   for (const [sev, n] of Object.entries(count)) { const w = o[`score_${sev}`] || 0; score(w && Math.min(w * n, w * 3 + n), `${n} vulnérabilité(s) ${sev}`); }
 
   let exploits = 0;
   for (const e of okData(mods.exploits) || [])
-    if (add(exploitKey(e), "exploit", "medium", e.cve || e.title, e.cve ? e.title : e.id, "Vérifiez la version installée : ce rapprochement se fait sur le nom du logiciel et peut être un faux positif.")) exploits++;
+    if (add(exploitKey(e), "exploit", "medium", e.cve || e.title, e.cve ? e.title : e.id, "Vérifiez la version installée : ce rapprochement se fait sur le nom du logiciel et peut être un faux positif.", e.cve)) exploits++;
   if (exploits) score(Math.min(10 + exploits * 2, o.score_exploits_max), `${exploits} exploit(s)/CVE public(s) correspondant(s)`);
 
   const rep = okData(mods.reputation);
   const hits = (rep?.urlhaus?.length || 0) + (rep?.threatfox?.length || 0);
   if (hits && add("reputation:abusech", "reputation", "critical", `Présence sur abuse.ch (${hits} indicateur(s))`, null, "Le serveur a pu être compromis : cherchez des fichiers ajoutés, puis demandez le retrait à abuse.ch.")) score(o.score_reputation, `Présence sur abuse.ch (${hits} indicateur(s))`);
   let known = 0;
-  for (const cve of rep?.internetdb?.vulns || []) if (add(`shodan:${cve}`, "exploit", "medium", cve, "Shodan InternetDB", "Vérifiez la version installée, puis appliquez le correctif.")) known++;
+  for (const cve of rep?.internetdb?.vulns || []) if (add(`shodan:${cve}`, "exploit", "medium", cve, "Shodan InternetDB", "Vérifiez la version installée, puis appliquez le correctif.", cve)) known++;
   score(Math.min(known * 3, 18), `Shodan InternetDB : ${known} CVE connue(s)`);
+
+  if (exploited.size) score(Math.min(exploited.size * o.score_kev, o.score_kev * 2), `${exploited.size} faille(s) déjà exploitée(s) (CISA KEV)`);
 
   const own = new Set(o.typo_ignore.map((d) => d.toLowerCase()));
   let fresh = 0;

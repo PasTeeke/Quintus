@@ -17,7 +17,7 @@ import { domainToASCII, domainToUnicode } from "node:url";
 import { ALL_TLDS, COMMON_TLDS } from "./tlds.js";
 
 // Récupération JSON avec délai (pour les API en ligne : crt.sh, NVD, abuse.ch…).
-async function fetchJson(url, { method = "GET", headers = {}, body, timeout = 20000 } = {}) {
+export async function fetchJson(url, { method = "GET", headers = {}, body, timeout = 20000 } = {}) {
   const ctrl = new AbortController();
   const to = setTimeout(() => ctrl.abort(), timeout);
   try {
@@ -570,18 +570,19 @@ export async function reputationLookup(target, ips, { abusechKey } = {}) {
     } catch { /* pas d'entrée ou indisponible */ }
   }
 
+  result.failed = !abusechKey; // rien de vérifié chez abuse.ch : ne prouve pas qu'une alerte est levée
   if (abusechKey) {
     const headers = { "Content-Type": "application/x-www-form-urlencoded", "Auth-Key": abusechKey };
     // URLhaus : hôte
     try {
       const d = await fetchJson("https://urlhaus-api.abuse.ch/v1/host/", { method: "POST", headers, body: `host=${encodeURIComponent(target)}`, timeout: 15000 });
       if (d.query_status === "ok") result.urlhaus = (d.urls || []).slice(0, 20).map((u) => ({ url: u.url, status: u.url_status, threat: u.threat, date: u.date_added }));
-    } catch { /* ignore */ }
+    } catch { result.failed = true; }
     // ThreatFox : IOC
     try {
       const d = await fetchJson("https://threatfox-api.abuse.ch/api/v1/", { method: "POST", headers, body: JSON.stringify({ query: "search_ioc", search_term: target }), timeout: 15000 });
       if (d.query_status === "ok") result.threatfox = (d.data || []).slice(0, 20).map((x) => ({ ioc: x.ioc, threat: x.threat_type, malware: x.malware_printable, confidence: x.confidence_level, date: x.first_seen }));
-    } catch { /* ignore */ }
+    } catch { result.failed = true; }
   }
   return result;
 }

@@ -95,7 +95,7 @@ export async function runScan(target, modules, cfg, onProgress = () => {}, known
   // Résolution (préalable indispensable)
   const resolution = await section(() => scanners.resolve(host));
   report.resolution = resolution;
-  if (resolution.status !== "ok") { report.finished_at = new Date().toISOString(); report.risk = assess(report, cfg).risk; return report; }
+  if (resolution.status !== "ok") { report.finished_at = new Date().toISOString(); report.risk = assess(report, cfg, undefined, cfg.threats).risk; return report; }
   const data = (m) => okData(report.modules[m]) || okData(known?.modules?.[m]);
   const isDomain = resolution.data.type === "domain";
   const ips = resolution.data.ips || [];
@@ -111,6 +111,7 @@ export async function runScan(target, modules, cfg, onProgress = () => {}, known
   Object.assign(report.modules, await settle(a));
   if (report.modules.ports) report.modules.ports.tested = [cfg.nmap_ports, { top: cfg.nmap_top_ports, custom: cfg.nmap_port_list }[cfg.nmap_ports]].join(" ");
 
+  if (report.modules.typosquat) report.modules.typosquat.tested = [cfg.typo_tlds, cfg.typo_max, cfg.typo_names, cfg.typo_techniques].join(" ");
   if (report.modules.subdomains) report.modules.subdomains.tested = `${cfg.sub_brute} ${cfg.sub_brute_limit}`;
 
   // Dérivation des ports web/TLS
@@ -175,6 +176,7 @@ export async function runScan(target, modules, cfg, onProgress = () => {}, known
       report.modules.vulns = findings.length || !errors.length
         ? { status: "ok", data: findings, sources_errors: errors.length ? errors : undefined }
         : { status: "error", error: errors.join(" ; ") };
+      report.modules.vulns.tested = [cfg.nuclei_severities, cfg.nuclei_tags, cfg.nuclei_exclude_tags, cfg.nikto].join(" ");
     }
     onProgress("vulns", "done");
   }
@@ -200,6 +202,7 @@ export async function runScan(target, modules, cfg, onProgress = () => {}, known
     report.modules.exploits = findings.length || !errs.length
       ? { status: "ok", data: findings, sources_errors: errs.length ? errs : undefined }
       : (se.status === "unavailable" && !cpes.size ? se : { status: "error", error: errs.join(" ; ") });
+    report.modules.exploits.tested = `${cfg.nmap_versions}`;
     onProgress("exploits", "done");
   }
 
@@ -218,6 +221,6 @@ export async function runScan(target, modules, cfg, onProgress = () => {}, known
 
   if (signal?.aborted) report.stopped = signal.reason.message;
   report.finished_at = new Date().toISOString();
-  report.risk = assess(report, cfg).risk;
+  report.risk = assess(report, cfg, undefined, cfg.threats).risk;
   return report;
 }

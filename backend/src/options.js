@@ -105,6 +105,9 @@ export const OPTIONS = [
   int("nikto_delay", "vulns", "nikto : pause entre deux tests (secondes)", 0, 0, 60, { ...P, when: ["nikto", true] }),
   int("nikto_timeout", "vulns", "nikto : durée maximale (minutes)", 5, 1, 1440, { ...P, when: ["nikto", true] }),
 
+  bool("threats", "vulns", "Repérer les failles déjà exploitées", true, { help: "Télécharge chaque jour la liste CISA KEV, et demande à FIRST le score EPSS des CVE trouvées. Seuls les numéros de CVE sont envoyés." }),
+  int("epss_min", "vulns", "Risque d'exploitation jugé élevé à partir de (%)", 10, 1, 100, { when: ["threats", true], help: "Score EPSS : probabilité qu'une faille soit exploitée dans les 30 jours." }),
+
   choice("typo_tlds", "typosquat", "Extensions testées", (process.env.QUINTUS_TYPOSQUAT_TLDS || "all").toLowerCase() === "common" ? "common" : "all", [["all", "Toutes"], ["common", "Les plus courantes (rapide)"]], P),
   list("typo_names", "typosquat", "Autres noms à protéger", [], (v) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(v), { ...P, help: "Marque ou produit, sans extension. Le nom du domaine est toujours testé.", placeholder: "mamarque\nmonproduit" }),
   list("typo_techniques", "typosquat", "Ressemblances cherchées", TECHNIQUES.map(([id]) => id), (v) => TECHNIQUES.some(([id]) => id === v), { ...P, choices: TECHNIQUES }),
@@ -124,6 +127,7 @@ export const OPTIONS = [
   int("score_medium", "score", "Vulnérabilité moyenne", 10, 0, 100, { unit: "points" }),
   int("score_low", "score", "Vulnérabilité faible", 4, 0, 100, { unit: "points" }),
   int("score_info", "score", "Simple information", 1, 0, 100, { unit: "points" }),
+  int("score_kev", "score", "Faille déjà exploitée (comptée deux fois au plus)", 20, 0, 100, { unit: "points" }),
   int("score_exploits_max", "score", "Exploits publics, au plus", 30, 0, 100, { unit: "points" }),
   int("score_reputation", "score", "Présence sur abuse.ch", 25, 0, 100, { unit: "points" }),
   int("score_cert_expired", "score", "Certificat expiré", 20, 0, 100, { unit: "points" }),

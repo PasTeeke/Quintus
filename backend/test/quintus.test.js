@@ -173,3 +173,51 @@ test("la liaison reste fermée sans clé, avec une clé courte ou une clé fauss
   const good = "k".repeat(LINK_KEY_MIN);
   assert.deepEqual([await call("", ""), await call("court", "court"), await call(good, "faux"), await call(good), await call(good, good)], [503, 503, 401, 401, "ok"]);
 });
+
+const { syncFollowups, withFollowup, statusOf } = await import(src + "recon/followup.js");
+const { parseKev, parseEpss, threatsStale } = await import(src + "services/threats.js");
+const { describeChanges } = await import(src + "services/scanner-service.js");
+
+test("une faille déjà exploitée passe devant, un rapprochement par version reste prudent", () => {
+  const kev = parseKev({ vulnerabilities: [{ cveID: "CVE-2021-44228", dateAdded: "2021-12-10", knownRansomwareCampaignUse: "Known" }] });
+  const epss = parseEpss({ data: [{ cve: "CVE-2020-0001", epss: "0.42" }] }, ["CVE-2020-0001", "CVE-2020-0002"]);
+  assert.equal(epss["CVE-2020-0002"], null);
+  const r = report({
+    vulns: ok([{ name: "Log4Shell", template: "CVE-2021-44228", severity: "medium", matched_at: "h" }]),
+    exploits: ok([{ cve: "CVE-2021-44228" }, { cve: "CVE-2020-0001" }, { cve: "CVE-2020-0002" }]),
+  });
+  const { findings, risk } = assess(r, defaults, new Set(), { kev, epss });
+  assert.deepEqual(findings.map((f) => f.severity), ["critical", "high", "high", "medium"]);
+  assert.equal(findings[0].kev.ransomware, true);
+  assert.equal(risk.score - assess(r, defaults).risk.score, defaults.score_kev, "une CVE vue deux fois ne compte qu'une fois");
+  assert.throws(() => parseKev({}));
+  assert.ok(threatsStale({ kevAt: Date.now() }) && !threatsStale({ kevAt: Date.now(), epssAt: Date.now() }));
+});
+
+test("un constat est corrigé ou revenu seulement si le scan l'a vraiment revérifié", () => {
+  const row = (key, kind, x) => ({ id: key, key, kind, title: key, severity: "high", fixedAt: null, ...x });
+  const port = row("port:23", "port"), before = { ports: { status: "ok", tested: "top 1000" } };
+  const fixed = (rows, mods, b = before) => syncFollowups(rows, [], report(mods), b).fixed.map((r) => r.key);
+  assert.deepEqual(fixed([port], { ports: { ...ok([]), tested: "top 1000" } }), ["port:23"]);
+  assert.deepEqual(fixed([port], { ports: { ...ok([]), tested: "top 100" } }), [], "liste de ports plus courte");
+  assert.deepEqual(fixed([port], { ports: { status: "error" } }), []);
+  assert.deepEqual(fixed([port], { dns: ok({}) }), [], "module non lancé");
+  assert.deepEqual(fixed([row("vuln:a@b", "vuln")], { vulns: { ...ok([]), sources_errors: ["nuclei: arrêté"] } }), []);
+  assert.deepEqual(fixed([row("mail:spf", "mail"), row("mail:dmarc", "mail")], { dns: ok({ mail: { spf: null, dmarc: true } }) }), ["mail:dmarc"]);
+  assert.deepEqual(fixed([row("shodan:CVE-1", "exploit")], { exploits: ok([]), reputation: ok({ internetdb: null }) }), []);
+
+  const f = { key: "port:23", kind: "port", severity: "high", title: "Telnet", ignored: false };
+  const now = report({ ports: ok([]) }), was = { ...port, fixedAt: new Date(0) };
+  const { back } = syncFollowups([was], [f], now, before);
+  assert.equal(back.length, 1);
+  assert.equal(syncFollowups([{ ...port, fixedAt: new Date(Date.now() + 1000) }], [f], now, before).back.length, 0, "marqué pendant le scan");
+  assert.match(describeChanges([], [f], back)[0].title, /^Constat revenu/);
+  const again = describeChanges([{ key: "port:23", title: "Nouveau port ouvert : 23", severity: "medium" }], [f], back);
+  assert.equal(again.length, 1);
+  assert.match(again[0].title, /revenu après correction/);
+  assert.equal(again[0].severity, "high");
+
+  assert.equal(statusOf(was), "fixed");
+  assert.equal(statusOf({ returnedAt: new Date() }), "back");
+  assert.deepEqual(withFollowup([], [port, was]).map((x) => [x.gone, x.status]), [[true, "fixed"]]);
+});

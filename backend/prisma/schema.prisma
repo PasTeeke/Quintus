@@ -26,6 +26,7 @@ model User {
   updatedAt    DateTime   @updatedAt
   scanRuns     ScanRun[]
   auditLogs    AuditLog[]
+  followups    Followup[]
 }
 
 // Paramètres clé/valeur : portée, ports, type de scan, modules, config IA, clés API.
@@ -56,6 +57,7 @@ model Asset {
   scanRuns   ScanRun[]
   changes    Change[]
   ignored    Ignored[]
+  followups  Followup[]
 }
 
 // Constat accepté ou faux positif : sorti du score et des alertes de l'actif.
@@ -67,6 +69,26 @@ model Ignored {
   reason    String
   actor     String?
   createdAt DateTime @default(now())
+
+  @@unique([assetId, key])
+}
+
+// Suivi d'un constat : responsable, échéance, corrigé, revenu. Une ligne par constat vu, gardée après correction.
+model Followup {
+  id         String    @id @default(cuid())
+  assetId    String
+  asset      Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  key        String
+  kind       String
+  severity   String
+  title      String
+  ownerId    String?
+  owner      User?     @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  dueDate    String?                      // AAAA-MM-JJ
+  firstSeen  DateTime  @default(now())
+  fixedAt    DateTime?
+  fixedBy    String?                      // e-mail ; vide = constaté par un scan
+  returnedAt DateTime?
 
   @@unique([assetId, key])
 }
@@ -100,7 +122,7 @@ model Change {
   asset       Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
   scanRunId   String?
   type        String   // port_new, port_gone, subdomain_new, tech_new, vuln_new,
-                        // exploit_new, cert_expiring, cert_changed, reputation_new, web_changed
+                        // exploit_new, cert_expiring, cert_changed, reputation_new, web_changed, finding_back
   severity    String   @default("info") // info | low | medium | high | critical
   title       String
   detail      String?

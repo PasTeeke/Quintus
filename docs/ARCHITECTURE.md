@@ -15,7 +15,7 @@ Express (Helmet, CORS, rate-limit login)
    ├── /api/users       CRUD comptes (admin)
    ├── /api/settings    réglages et profils (admin)
    ├── /api/profiles    profils de scan (lecture)
-   ├── /api/findings    constats de tous les actifs, ignorer un constat
+   ├── /api/findings    constats de tous les actifs, ignorer ou suivre un constat
    ├── /api/ai          configuration IA (admin) + test
    ├── /api/scan        lancement d'une analyse en arrière-plan ; suivi par /api/scans/:id
    └── /api/ai/assist   analyse IA d'un rapport (authentifié)
@@ -67,6 +67,7 @@ rapport (cible → IP → ports/services → technologies → certificat → vul
   `ToolUnavailable` → le module est marqué « indisponible » sans interrompre le scan.
 - `dorks.js` : génération de Google dorks (liens seulement).
 - `findings.js` : constats, conseils et score ; réunit les derniers rapports d'un actif, pour qu'un scan partiel n'efface rien.
+- `followup.js` : état d'un constat (à faire, corrigé, revenu) d'après le dernier scan qui a pu le revérifier.
 - `summary.js` / `diff.js` : synthèse et **détection de changements**
   entre deux scans (base du récap de surveillance).
 - `ai.js` : assistant optionnel (opt-in), prompt système « expert ASM ».
@@ -74,9 +75,10 @@ rapport (cible → IP → ports/services → technologies → certificat → vul
 ## Persistance (backend/src/store) & services
 
 - Modèles Prisma : `User`, `Setting`, `Asset`, `ScanRun` (rapport + synthèse JSON),
-  `Change` (modifications détectées), `Ignored` (constats ignorés), `AuditLog`.
+  `Change` (modifications détectées), `Ignored` (constats ignorés), `Followup` (suivi des constats), `AuditLog`.
 - `services/scanner-service.js` : file d'attente, exécution et enregistrement d'un scan, comparaison avec l'état connu
   de l'actif, met à jour le risque et journalise.
+- `services/threats.js` : listes CISA KEV et EPSS, gardées en base et renouvelées une fois par jour.
 - `services/scheduler.js` : chaque minute, lance pour chaque actif les modules dont le délai est écoulé (`dueModules`), puis envoie les alertes.
 - `services/notifier.js` : webhook et e-mail.
 

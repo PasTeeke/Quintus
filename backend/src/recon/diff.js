@@ -12,7 +12,7 @@ const diffSets = (a, b) => ({ added: [...b].filter((x) => !a.has(x)), removed: [
 
 export function diffReports(prev, curr, o, ignored = new Set()) {
   const changes = [];
-  const push = (type, severity, title, detail, key) => { if (!ignored.has(key)) changes.push({ type, severity, title, detail: detail || null }); };
+  const push = (type, severity, title, detail, key) => { if (!ignored.has(key)) changes.push({ key, type, severity, title, detail: detail || null }); };
   // Un module absent ou en panne d'un côté ferait croire que tout est apparu, ou que tout a disparu.
   const both = Object.keys(curr.modules || {}).filter((k) => okData(curr.modules[k]) && okData(prev.modules?.[k]));
   const only = (r) => ({ ...r, modules: Object.fromEntries(both.map((k) => [k, r.modules[k]])) });

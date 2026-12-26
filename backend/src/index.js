@@ -26,7 +26,7 @@ import scansRoutes from "./routes/scans.js";
 import monitoringRoutes from "./routes/monitoring.js";
 import auditRoutes from "./routes/audit.js";
 import diagnosticsRoutes from "./routes/diagnostics.js";
-import { startScheduler } from "./services/scheduler.js";
+import { startScheduler, startThreats } from "./services/scheduler.js";
 import fs from "node:fs";
 import linkRoutes from "./routes/link.js";
 import { notFound, errorHandler } from "./middleware/errors.js";
@@ -111,6 +111,7 @@ await failInterrupted();
 const server = app.listen(env.PORT, () => {
   console.log(`Quintus API (${env.NODE_ENV}) → http://localhost:${env.PORT}`);
   startScheduler().catch((e) => console.error("[monitor]", e));
+  startThreats();
 });
 
 async function shutdown(signal) {

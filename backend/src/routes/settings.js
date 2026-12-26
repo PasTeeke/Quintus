@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireAuth, requireRole, ADMIN } from "../auth/middleware.js";
 import { getContext, getOptions, saveOptions, getProfiles, setSetting } from "../settings.js";
 import { OPTIONS, GROUPS, LEVELS, parseChanges, parseProfiles } from "../options.js";
-import { startScheduler } from "../services/scheduler.js";
+import { startScheduler, updateThreats } from "../services/scheduler.js";
 import { rescore } from "../services/scanner-service.js";
 import { notify } from "../services/notifier.js";
 import { listAssets } from "../store/assets.js";
@@ -46,7 +46,8 @@ router.put("/", async (req, res, next) => {
     await audit({ user: req.user, action: "settings.update", target: [...Object.keys(values), ...(profiles ? ["profiles"] : [])].join(", ").slice(0, 500) });
     const changed = OPTIONS.filter((o) => o.key in values).map((o) => o.group);
     if (changed.includes("monitor")) await startScheduler();
-    if (profiles || changed.includes("score") || changed.includes("typosquat")) { const context = await getContext(); for (const a of await listAssets()) await rescore(a, context); }
+    if (profiles || ["score", "typosquat", "vulns"].some((g) => changed.includes(g))) { const context = await getContext(); for (const a of await listAssets()) await rescore(a, context); }
+    if (values.threats) updateThreats().catch((e) => console.error("[menaces]", e.message));
     res.json(await view());
   } catch (e) { next(e); }
 });

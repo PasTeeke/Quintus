@@ -22,7 +22,7 @@ Quintus se règle depuis l'interface, dans *Administration → Réglages*. Le fi
 | Ports | ports testés, méthode, vitesse, durée maximale |
 | Web | ports web et TLS, mots et extensions cherchés, débit, captures |
 | Sous-domaines | liste de noms, noms ajoutés, suivi automatique de ce qui est trouvé |
-| Vulnérabilités | autorisation, gravités et étiquettes nuclei, débit, nikto |
+| Vulnérabilités | autorisation, gravités et étiquettes nuclei, débit, nikto, failles déjà exploitées (KEV) et seuil EPSS |
 | Domaines sosies | extensions, autres noms à protéger, ressemblances cherchées, mots associés, domaines qui vous appartiennent |
 | Délais par module | temps entre deux passages automatiques de chaque module |
 | Score de risque | points de chaque constat, ports à risque, seuils des niveaux |

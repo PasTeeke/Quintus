@@ -89,12 +89,31 @@ nuclei et nikto demandent un accord à part : *Administration → Réglages → 
 | Tableau de bord | Score des actifs et changements des dernières 24 heures |
 | Analyser | Lancer un scan à la main, en choisissant les modules ou un profil |
 | Actifs | La liste de ce que vous suivez. La fiche d'un actif montre la carte, le rapport, l'historique et ses réglages |
-| Constats | Tous les problèmes, avec un conseil. « Ignorer » sort un faux positif du score et des alertes, avec un motif |
+| Constats | Tous les problèmes, avec un conseil et un suivi, les failles déjà exploitées en tête. « Ignorer » sort un faux positif du score et des alertes, avec un motif |
 | Surveillance | Ce qui a changé d'un scan à l'autre |
 | Dorking | Requêtes Google prêtes, sous forme de liens. Quintus n'en exécute aucune |
 | Administration | Réglages, profils, diagnostic, utilisateurs, IA, journal |
 
 Un scan tourne en arrière-plan. Vous pouvez quitter la page, ou l'arrêter depuis son suivi : les modules déjà finis sont gardés.
+
+### Traiter les constats
+
+Quintus compare chaque CVE trouvée à deux sources publiques, renouvelées une fois par jour :
+
+- la liste [KEV de la CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) des failles déjà exploitées. Ces constats passent en tête ;
+- le score [EPSS de FIRST](https://www.first.org/epss/), la probabilité qu'une faille soit exploitée dans les 30 jours. À partir de 10 %, la gravité devient au moins « élevée ». Ce seuil se règle.
+
+Quintus envoie à FIRST les numéros des CVE trouvées, sans le nom de vos actifs. Si le serveur n'a pas accès à Internet, il garde les dernières valeurs reçues. Pour tout couper : *Administration → Réglages → Vulnérabilités*.
+
+Ouvrez la ligne « À faire » sous un constat pour choisir un responsable et une échéance. Le filtre « Suivi » montre ensuite ce qui est à traiter, en retard ou confié à vous.
+
+| État | Quand |
+|---|---|
+| À faire | Le problème est visible |
+| Corrigé | Un scan ne le voit plus, ou quelqu'un l'a marqué corrigé. Le scan suivant vérifie |
+| Revenu | Un scan le voit de nouveau. Une alerte part si les alertes sont configurées |
+
+Un constat marqué corrigé compte dans le score tant qu'un scan ne l'a pas confirmé. Si un outil tombe en panne ou si vous testez une autre liste de ports, Quintus ne conclut rien.
 
 ### Régler les scans
 

@@ -1,5 +1,13 @@
 # Changements
 
+## 2.4.0
+
+- Les CVE déjà exploitées par des pirates (liste CISA KEV) passent en tête des constats, avec une gravité relevée et des points en plus. Le score EPSS indique la probabilité d'exploitation sous 30 jours. Le score d'un actif peut donc monter après la mise à jour.
+- Chaque constat a un suivi : responsable, échéance, et un état « à faire », « corrigé » ou « revenu » que les scans mettent à jour.
+- Un constat qui revient après correction déclenche une alerte.
+- L'export CSV contient la CVE, le score EPSS et le suivi.
+- Quintus contacte deux nouveaux sites, `www.cisa.gov` et `api.first.org`. Le second reçoit les numéros des CVE trouvées. Pour l'éviter, décochez « Repérer les failles déjà exploitées » dans *Administration → Réglages → Vulnérabilités*.
+
 ## 2.3.0
 
 - Quintus a son propre dépôt, avec ses scripts : ils ne demandent plus le nom de l'application.

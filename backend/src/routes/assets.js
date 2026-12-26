@@ -2,6 +2,8 @@ import { Router } from "express";
 import { requireAuth, requireRole, ADMIN } from "../auth/middleware.js";
 import * as assets from "../store/assets.js";
 import * as scans from "../store/scans.js";
+import { listFollowups } from "../store/followups.js";
+import { withFollowup } from "../recon/followup.js";
 import * as changes from "../store/changes.js";
 import { startScan, assetState, rescore, typosquatOwner } from "../services/scanner-service.js";
 import { getContext, getOptions, getProfiles } from "../settings.js";
@@ -62,7 +64,7 @@ router.get("/:id", async (req, res) => {
   const state = await assetState(asset, context);
   const recent = await changes.changesForAsset(asset.id, 100);
   const history = await scans.listRuns({ assetId: asset.id, limit: 30 });
-  res.json({ asset, modules: effective(context, asset).modules, typosquatBy: typosquatOwner(asset, await assets.listAssets(), context)?.target || null, report: state && { ...state.report, risk: state.risk }, findings: state?.findings || [], changes: recent, history });
+  res.json({ asset, modules: effective(context, asset).modules, typosquatBy: typosquatOwner(asset, await assets.listAssets(), context)?.target || null, report: state && { ...state.report, risk: state.risk }, findings: withFollowup(state?.findings || [], await listFollowups(asset.id)).filter((f) => !f.gone), changes: recent, history });
 });
 
 // PATCH /api/assets/:id  { monitored?, label?, tags?, profile?, frequency? }

@@ -36,6 +36,7 @@
   .savebar{ position:sticky; bottom:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px -18px -18px; padding:12px 18px; border-top:1px solid var(--border); background:var(--surface); } .savebar .msg{ margin:0; }
   .progress{ display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; } .progress span{ padding:3px 10px; border:1px solid var(--border); border-radius:3px; color:var(--muted); font-size:13.5px; } .progress .running{ border-color:var(--accent); color:var(--accent); } .progress .done{ border-color:var(--ok); color:var(--ok); }
   .finding{ display:grid; grid-template-columns:86px minmax(0,1fr) auto; gap:4px 14px; align-items:start; padding:12px 0; border-top:1px solid var(--border); } .finding:first-child{ border-top:0; } .finding .sev{ justify-self:start; align-self:start; } .finding .d{ color:var(--muted); font-size:14px; overflow-wrap:anywhere; }
+  .threat{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0; } .follow{ margin-top:6px; } .follow summary{ cursor:pointer; font-size:14px; padding:4px 0; width:fit-content; } .follow summary:not(.err){ color:var(--muted); } .follow .row{ align-items:end; margin:6px 0 4px; }
   @media (max-width:760px){ .settings{ grid-template-columns:minmax(0,1fr); } .settings-nav{ position:static; display:flex; overflow-x:auto; } .settings-nav button{ white-space:nowrap; border-left:0; border-bottom:3px solid transparent; } .opt{ grid-template-columns:minmax(0,1fr); } .opt .switch{ justify-self:start; } .finding{ grid-template-columns:minmax(0,1fr); } }
   .mod{ padding:12px 0; border-top:1px solid var(--border); } .mod:first-child{ border-top:0; } .mod-head{ display:grid; grid-template-columns:44px minmax(0,1fr) 150px 210px 92px; gap:6px 14px; align-items:center; } .mod-head select,.mod-head input{ margin:0; } .mod.off .mod-name b{ color:var(--muted); font-weight:500; }
   .delay{ display:grid; grid-template-columns:minmax(0,1fr) 104px; gap:6px; } .mod-more{ margin:12px 0 4px 58px; padding:0 16px; border-left:3px solid var(--accent); background:var(--surface-2); }
@@ -674,32 +675,63 @@ async function renderAssetDetail(c, id){
 /* ===================== Vue : Constats ===================== */
 const KINDS = { vuln:"Vulnérabilités", exploit:"Exploits et CVE", port:"Ports", web:"Web", tls:"Certificats et TLS", mail:"E-mail", reputation:"Réputation", typosquat:"Domaines sosies" };
 const SEV_ORDER = ["critical","high","medium","low","info"];
-function renderFindings(box, list, reload, showTarget=true){
+const FOLLOW = { open:"À traiter", mine:"Confiés à moi", late:"En retard", back:"Revenus", fixed:"Corrigés", all:"Tous" };
+const STATUS = { todo:"À faire", back:"Revenu", fixed:"Corrigé" };
+const today = ()=>new Date().toLocaleDateString("sv-SE"); // AAAA-MM-JJ, heure locale
+const day = (d)=>new Date(d.length===10?d+"T12:00":d).toLocaleDateString("fr-FR");
+const isLate = (f)=>f.status!=="fixed"&&!f.ignored&&!!f.dueDate&&f.dueDate<today();
+const epssPct = (f)=>f.epss==null?"":Math.min(99,f.epss*100).toLocaleString("fr-FR",{maximumFractionDigits:f.epss<.01?2:0});
+const followMatch = (f,k)=>k==="all"||(k==="open"?f.status!=="fixed":k==="mine"?f.owner?.id===S.me.id&&f.status!=="fixed":k==="late"?isLate(f):f.status===k);
+function followText(f){
+  if(f.status==="fixed") return f.gone?`Corrigé : plus vu depuis le ${day(f.fixedAt)}`:`Marqué corrigé par ${f.fixedBy||"?"} le ${day(f.fixedAt)}, à confirmer au prochain scan`;
+  return [f.status==="back"?`Revenu le ${day(f.returnedAt)}`:"À faire", f.owner?`confié à ${f.owner.displayName}`:"", f.dueDate?`${isLate(f)?"en retard, prévu":"à finir"} le ${day(f.dueDate)}`:"", f.firstSeen?`vu depuis le ${day(f.firstSeen)}`:""].filter(Boolean).join(", ");
+}
+async function renderFindings(box, list, reload, showTarget=true){
+  const people = S.people ||= await api("/api/findings/people");
   const rank=(f)=>{ const i=SEV_ORDER.indexOf(f.severity); return i<0?9:i; };
-  const sorted=[...list].sort((a,b)=>a.ignored-b.ignored||rank(a)-rank(b)||a.target.localeCompare(b.target)), shown=sorted.slice(0,300);
+  const sorted=[...list].sort((a,b)=>a.ignored-b.ignored||!!b.kev-!!a.kev||rank(a)-rank(b)||(b.epss||0)-(a.epss||0)||a.target.localeCompare(b.target)), shown=sorted.slice(0,300);
+  const owners=(f)=>[...people,...(f.owner&&!people.some(p=>p.id===f.owner.id)?[f.owner]:[])].map(p=>`<option value="${esc(p.id)}" ${f.owner?.id===p.id?"selected":""}>${esc(p.displayName)}</option>`).join("");
   box.innerHTML = shown.length?shown.map((f,i)=>`<div class="finding">${sevBadge(f.severity)}<div><b>${esc(f.title)}</b>${showTarget?` <button class="ghost sm2 mono" data-goto="${i}">${esc(f.target)}</button>`:""}
-      ${f.detail?`<div class="d">${esc(f.detail)}</div>`:""}<div class="sm" style="margin-top:4px">${esc(f.advice)}</div>${f.ignored?`<div class="d">Ignoré${f.actor?` par ${esc(f.actor)}`:""}${f.reason?` : ${esc(f.reason)}`:""}</div>`:""}</div>
-      <button class="ghost sm2 no-print" data-ign="${i}">${f.ignored?"Remettre":"Ignorer"}</button></div>`).join("")+(sorted.length>300?`<p class="sm muted">${sorted.length} constats, 300 affichés. Utilisez les filtres ou l'export.</p>`:"")
+      ${f.kev||f.epss!=null?`<div class="threat">${f.kev?`<span class="sev sev-critical">Déjà exploitée</span>${f.kev.ransomware?`<span class="sev sev-high">Utilisée par des rançongiciels</span>`:""}`:""}${f.epss!=null?`<span class="sm" title="Score EPSS">${epssPct(f)} % de risque d'exploitation sous 30 jours</span>`:""}</div>`:""}
+      ${f.detail?`<div class="d">${esc(f.detail)}</div>`:""}${f.advice?`<div class="sm" style="margin-top:4px">${esc(f.advice)}</div>`:""}
+      ${f.ignored?`<div class="d">Ignoré${f.actor?` par ${esc(f.actor)}`:""}${f.reason?` : ${esc(f.reason)}`:""}</div>`
+      :f.gone?`<div class="d">${esc(followText(f))}</div>`
+      :`<details class="follow" data-key="${esc(f.assetId+f.key)}"><summary class="${isLate(f)||f.status==="back"?"err":""}">${esc(followText(f))}</summary>
+        <div class="row no-print"><div class="field"><label for="fo${i}">Responsable</label><select id="fo${i}" data-set="ownerId" data-i="${i}"><option value="">Personne</option>${owners(f)}</select></div>
+        <div class="field"><label for="fd${i}">À finir le</label><input type="date" id="fd${i}" data-set="dueDate" data-i="${i}" value="${esc(f.dueDate||"")}"></div>
+        <button class="ghost sm2" data-fix="${i}">${f.status==="fixed"?"Rouvrir":"Marquer corrigé"}</button></div></details>`}</div>
+      ${f.gone?"<span></span>":`<button class="ghost sm2 no-print" data-ign="${i}">${f.ignored?"Remettre":"Ignorer"}</button>`}</div>`).join("")+(sorted.length>300?`<p class="sm muted">${sorted.length} constats, 300 affichés. Utilisez les filtres ou l'export.</p>`:"")
     :`<p class="muted sm">Aucun constat.</p>`;
+  const save=async(f,body)=>{ try{ await api("/api/findings/followup",{method:"PUT",body:{assetId:f.assetId,key:f.key,...body}}); return true; }catch(e){ alert(e.message); return false; } };
   box.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>openAsset(shown[b.dataset.goto].assetId));
+  // Enregistré sur place : le formulaire reste ouvert pour remplir l'autre champ.
+  box.querySelectorAll("[data-set]").forEach(el=>el.onchange=async()=>{ const f=shown[el.dataset.i], k=el.dataset.set;
+    if(!await save(f,{[k]:el.value})) return reload();
+    if(k==="dueDate") f.dueDate=el.value||null; else f.owner=el.value?{id:el.value,displayName:el.selectedOptions[0].textContent}:null;
+    const sum=el.closest("details").querySelector("summary"); sum.textContent=followText(f); sum.className=isLate(f)||f.status==="back"?"err":""; });
+  box.querySelectorAll("[data-fix]").forEach(b=>b.onclick=async()=>{ const f=shown[b.dataset.fix]; await save(f,{fixed:f.status!=="fixed"}); reload(); });
   box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=async()=>{ const f=shown[b.dataset.ign]; let reason="";
     if(!f.ignored){ reason=prompt("Pourquoi ignorer ce constat ? Il sort du score et des alertes de cet actif.","Faux positif"); if(!reason?.trim()) return; }
     try{ await api("/api/findings/ignore",{method:"POST",body:{assetId:f.assetId,key:f.key,reason}}); reload(); }catch(e){ alert(e.message); } });
 }
 VIEWS.findings = async function(c){
-  const all = await api("/api/findings"); const F = S.findFilter ||= { sev:"", kind:"", q:"", ignored:false };
+  S.people = null;
+  const all = await api("/api/findings"); const F = S.findFilter ||= { sev:"", kind:"", q:"", follow:"open", ignored:false, hot:false };
   c.innerHTML = `<div class="card"><div class="card-head"><h3>Constats</h3><button class="ghost sm2" id="fCsv">Exporter en CSV</button></div>
-      <div class="row"><div class="field"><label>Rechercher</label><input id="fQ" value="${esc(F.q)}" placeholder="actif, CVE, port…"></div>
-        <div class="field"><label>Gravité</label><select id="fSev"><option value="">Toutes</option>${SEV_ORDER.map(s=>`<option value="${s}" ${F.sev===s?"selected":""}>${SEV_NAMES[s]}</option>`).join("")}</select></div>
-        <div class="field"><label>Type</label><select id="fKind"><option value="">Tous</option>${Object.entries(KINDS).map(([k,l])=>`<option value="${k}" ${F.kind===k?"selected":""}>${l}</option>`).join("")}</select></div></div>
-      <label class="check" style="margin:14px 0 0"><input type="checkbox" id="fIgn" ${F.ignored?"checked":""}> Afficher aussi les constats ignorés</label></div>
+      <div class="row"><div class="field"><label for="fQ">Rechercher</label><input id="fQ" value="${esc(F.q)}" placeholder="actif, CVE, port…"></div>
+        <div class="field"><label for="fFol">Suivi</label><select id="fFol">${Object.entries(FOLLOW).map(([k,l])=>`<option value="${k}" ${F.follow===k?"selected":""}>${l} (${all.filter(f=>!f.ignored&&followMatch(f,k)).length})</option>`).join("")}</select></div>
+        <div class="field"><label for="fSev">Gravité</label><select id="fSev"><option value="">Toutes</option>${SEV_ORDER.map(s=>`<option value="${s}" ${F.sev===s?"selected":""}>${SEV_NAMES[s]}</option>`).join("")}</select></div>
+        <div class="field"><label for="fKind">Type</label><select id="fKind"><option value="">Tous</option>${Object.entries(KINDS).map(([k,l])=>`<option value="${k}" ${F.kind===k?"selected":""}>${l}</option>`).join("")}</select></div></div>
+      <label class="check" style="margin:14px 0 0"><input type="checkbox" id="fHot" ${F.hot?"checked":""}> Seulement les failles déjà exploitées</label>
+      <label class="check" style="margin:8px 0 0"><input type="checkbox" id="fIgn" ${F.ignored?"checked":""}> Afficher aussi les constats ignorés</label></div>
     <div class="card"><p class="sm muted" id="fCount" role="status"></p><div id="fList"></div></div>`;
   let list=[];
-  const draw=()=>{ Object.assign(F,{q:$("#fQ").value,sev:$("#fSev").value,kind:$("#fKind").value,ignored:$("#fIgn").checked}); const q=F.q.trim().toLowerCase();
-    list=all.filter(f=>(F.ignored||!f.ignored)&&(!F.sev||f.severity===F.sev)&&(!F.kind||f.kind===F.kind)&&(!q||`${f.target} ${f.title} ${f.detail||""}`.toLowerCase().includes(q)));
-    $("#fCount").textContent=`${list.length} constat(s) sur ${new Set(list.map(f=>f.assetId)).size} actif(s)`; renderFindings($("#fList"),list,()=>showView("findings")); };
-  $("#fQ").oninput=$("#fSev").onchange=$("#fKind").onchange=$("#fIgn").onchange=draw; draw();
-  $("#fCsv").onclick=()=>downloadCSV("quintus-constats.csv",[["actif","gravité","type","constat","détail","conseil","ignoré"],...list.map(f=>[f.target,SEV_NAMES[f.severity]||f.severity,KINDS[f.kind],f.title,f.detail||"",f.advice,f.ignored?(f.reason||"oui"):""])]);
+  const draw=()=>{ Object.assign(F,{q:$("#fQ").value,sev:$("#fSev").value,kind:$("#fKind").value,follow:$("#fFol").value,hot:$("#fHot").checked,ignored:$("#fIgn").checked}); const q=F.q.trim().toLowerCase();
+    list=all.filter(f=>(F.ignored||!f.ignored)&&followMatch(f,F.follow)&&(!F.hot||f.kev)&&(!F.sev||f.severity===F.sev)&&(!F.kind||f.kind===F.kind)&&(!q||`${f.target} ${f.title} ${f.detail||""} ${f.cve||""} ${f.owner?.displayName||""}`.toLowerCase().includes(q)));
+    $("#fCount").textContent=`${list.length} constat(s) sur ${new Set(list.map(f=>f.assetId)).size} actif(s)`; return renderFindings($("#fList"),list,()=>showView("findings")); };
+  $("#fQ").oninput=$("#fSev").onchange=$("#fKind").onchange=$("#fFol").onchange=$("#fHot").onchange=$("#fIgn").onchange=draw;
+  $("#fCsv").onclick=()=>downloadCSV("quintus-constats.csv",[["actif","gravité","type","constat","détail","conseil","CVE","déjà exploitée","EPSS (%)","état","responsable","échéance","vu depuis","corrigé le","ignoré"],...list.map(f=>[f.target,SEV_NAMES[f.severity]||f.severity,KINDS[f.kind],f.title,f.detail||"",f.advice,f.cve||"",f.kev?"oui":"",epssPct(f),STATUS[f.status],f.owner?.displayName||"",f.dueDate||"",(f.firstSeen||"").slice(0,10),(f.fixedAt||"").slice(0,10),f.ignored?(f.reason||"oui"):""])]);
+  await draw();
 };
 
 /* ===================== Vue : Surveillance ===================== */

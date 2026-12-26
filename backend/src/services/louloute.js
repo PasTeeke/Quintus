@@ -1,12 +1,12 @@
 // Liaison vers Louloute : après chaque scan, l'état connu de l'actif part en une fois.
 import { linkFetch } from "../link.js";
 import { getContext } from "../settings.js";
+import { moduleOf } from "../recon/findings.js";
 import { listAssets } from "../store/assets.js";
 import { audit } from "../store/audit.js";
 import { atLeast } from "./notifier.js";
 import { assetState } from "./scanner-service.js";
 
-const MODULE = { vuln: "vulns", port: "ports", mail: "dns" };
 // « cpe:/a:apache:http_server:2.4 » → « apache:http_server », que Louloute cherche dans les CPE des CVE.
 export const cpeProduct = (cpe) => /^cpe:(?:\/|2\.3:)[aho]:([^:]+:[^:]+)/.exec(cpe || "")?.[1] || null;
 
@@ -15,7 +15,7 @@ export function linkPayload(target, state, o) {
   const want = (k) => !!state && o.louloute_send.includes(k);
   const findings = (state?.findings || []).filter((f) => !f.ignored), mods = state?.report.modules || {};
   // Date du relevé : Louloute ne rouvre une alerte résolue que si un scan plus récent voit encore le problème.
-  const at = (f) => (mods[f.key.startsWith("shodan:") ? "reputation" : MODULE[f.kind] || f.kind] || mods.exploits)?.at || state.report.started_at;
+  const at = (f) => mods[moduleOf(f)]?.at || state.report.started_at;
   return {
     target,
     // null : ce contenu n'est pas partagé, Louloute n'y touche pas.

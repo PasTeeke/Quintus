@@ -7,11 +7,14 @@ import { registrableDomain, stopSignal } from "../recon/scanners.js";
 import { extractSummary } from "../recon/summary.js";
 import { diffReports } from "../recon/diff.js";
 import { assess, mergeReports } from "../recon/findings.js";
+import { syncFollowups } from "../recon/followup.js";
 import * as scans from "../store/scans.js";
 import * as assets from "../store/assets.js";
 import * as changes from "../store/changes.js";
+import * as followups from "../store/followups.js";
 import { audit } from "../store/audit.js";
 import { pushAsset } from "./louloute.js";
+import { refreshThreats } from "./threats.js";
 
 export class BusyError extends Error {}
 export class StoppedError extends Error {}
@@ -44,7 +47,7 @@ export async function assetState(asset, context) {
   const report = mergeReports(reports);
   // Un module décoché pour cet actif ne pèse plus sur son score. Son dernier rapport reste dans l'historique.
   if (asset.modules) report.modules = Object.fromEntries(Object.entries(report.modules).filter(([m]) => options.modules.includes(m)));
-  return { report, ...assess(report, options, ignored) };
+  return { report, ...assess(report, options, ignored, context.threats) };
 }
 export async function rescore(asset, context) {
   const state = await assetState(asset, context);
@@ -95,7 +98,13 @@ async function execute({ run, job, target, modules, cfg, trigger, user, asset })
     if (asset) {
       const ignored = await assets.ignoredKeys(asset.id);
       if (known) found = diffReports(known, report, cfg, ignored);
-      report.risk = assess(mergeReports([report, ...older]), cfg, ignored).risk; // score de l'actif entier, même si un seul module a tourné
+      const merged = mergeReports([report, ...older]);
+      await refreshThreats(assess(merged, cfg).findings.map((f) => f.cve).filter(Boolean)).catch((e) => console.error(`[menaces] ${e.message}`));
+      const { risk, findings } = assess(merged, cfg, ignored, (await getContext()).threats);
+      report.risk = risk; // score de l'actif entier, même si un seul module a tourné
+      const sync = syncFollowups(await followups.listFollowups(asset.id), findings, report, known?.modules);
+      await followups.applySync(asset.id, sync, startedAt);
+      found = describeChanges(found, findings, sync.back);
     }
     await scans.finishRun(run.id, { report, summary: extractSummary(report), riskScore: report.risk.score, riskLevel: report.risk.level });
     if (asset) {
@@ -117,6 +126,18 @@ async function execute({ run, job, target, modules, cfg, trigger, user, asset })
     running.delete(target);
     if (slot) setTimeout(freeSlot, cfg.scan_pause * 1000);
   }
+}
+
+// Ajoute aux changements ce que l'on sait du danger réel et des constats qu'on croyait réglés.
+export function describeChanges(changes, findings, back) {
+  const byKey = new Map(findings.map((f) => [f.key, f])), known = new Set(changes.map((c) => c.key)), returned = new Set(back.map((b) => b.finding.key));
+  return [
+    ...changes.map((c) => {
+      const f = byKey.get(c.key), notes = [returned.has(c.key) && "revenu après correction", f?.kev && "déjà exploitée par des pirates"].filter(Boolean);
+      return { ...c, severity: f && notes.length ? f.severity : c.severity, title: [c.title, ...notes].join(", ") };
+    }),
+    ...back.filter(({ finding: f }) => !f.ignored && !known.has(f.key)).map(({ finding: f, row }) => ({ key: f.key, type: "finding_back", severity: f.severity, title: `${row.fixedBy ? "Marqué corrigé, mais toujours vu" : "Constat revenu"} : ${f.title}`, detail: f.detail })),
+  ];
 }
 
 async function followSubdomains(report, asset, cfg) {

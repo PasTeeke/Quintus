@@ -2,9 +2,10 @@
 import cron from "node-cron";
 import * as assets from "../store/assets.js";
 import { audit } from "../store/audit.js";
-import { getContext, getOptions } from "../settings.js";
+import { getContext, getOptions, getThreats } from "../settings.js";
 import { effective } from "../options.js";
-import { startScan, purgeRuns, isBusy, markRuns, typosquatOwner, BusyError, StoppedError } from "./scanner-service.js";
+import { refreshThreats, threatsStale } from "./threats.js";
+import { assetState, rescore, startScan, purgeRuns, isBusy, markRuns, typosquatOwner, BusyError, StoppedError } from "./scanner-service.js";
 import { notify, atLeast } from "./notifier.js";
 
 let running = 0;
@@ -90,6 +91,21 @@ export async function runMonitoring(trigger = "scheduled") {
   } finally {
     running--;
   }
+}
+
+// Renouvelle les listes une fois par jour, même sans scan : une faille connue peut devenir exploitée entre-temps.
+export async function updateThreats() {
+  if (!(await getOptions()).threats || !threatsStale(await getThreats())) return;
+  const all = await assets.listAssets(), context = await getContext(), cves = [];
+  for (const a of all) cves.push(...((await assetState(a, context))?.findings || []).map((f) => f.cve).filter(Boolean));
+  if (!(await refreshThreats(cves))) return;
+  const fresh = await getContext();
+  for (const a of all) await rescore(a, fresh);
+}
+export function startThreats() {
+  const run = () => updateThreats().catch((e) => console.error("[menaces]", e.message));
+  cron.schedule("17 * * * *", run);
+  return run();
 }
 
 export const isRunning = () => running > 0;

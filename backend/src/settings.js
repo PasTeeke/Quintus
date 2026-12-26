@@ -39,16 +39,22 @@ export async function getProfiles() {
   catch (e) { console.warn(`[réglages] profils illisibles (${e.message}), profils d'origine utilisés`); return DEFAULT_PROFILES; }
 }
 
+export async function getThreats() {
+  const empty = { kev: {}, epss: {} };
+  try { return { ...empty, ...JSON.parse(await getSetting("threats_cache", "{}")) }; } catch { return empty; }
+}
+
 export async function getContext() {
-  const [options, profiles] = await Promise.all([getOptions(), getProfiles()]);
-  return { options, profiles };
+  const [options, profiles, threats] = await Promise.all([getOptions(), getProfiles(), getThreats()]);
+  return { options, profiles, threats: options.threats ? threats : undefined };
 }
 
 // Configuration d'un scan : valeurs applicables, clés et wordlists.
 export async function buildScanConfig(asset, profileId) {
-  const cfg = effective(await getContext(), asset, profileId);
+  const context = await getContext(), cfg = effective(context, asset, profileId);
   return {
     ...cfg,
+    threats: context.threats,
     dataDir: env.DATA_DIR,
     wordlists: { dir: env.WORDLIST_DIR, sub: env.WORDLIST_SUB },
     keys: { nvd: cfg.key_nvd, abusech: cfg.key_abusech, shodan: cfg.key_shodan, censysId: cfg.key_censys_id, censysSecret: cfg.key_censys_secret },
