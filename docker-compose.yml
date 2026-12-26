@@ -1,0 +1,49 @@
+# Déploiement standard : PostgreSQL dédié + back-end Quintus (interface incluse).
+#   1) cp .env.example .env   puis renseignez les valeurs demandées
+#   2) docker compose up -d --build
+# Accès : http://<serveur>:8000
+#
+# Image volumineuse (~3 Go) : elle embarque nmap, nuclei, nikto, ffuf, subfinder,
+# gowitness + Chromium, ExploitDB et les wordlists. Premier build : 10-20 min.
+
+name: quintus   # fixe : les données restent les mêmes quel que soit le dossier
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: quintus-db
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - quintus_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    container_name: quintus
+    env_file: .env
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public"
+      # Fuseau horaire : détermine l'heure du scan quotidien (par défaut 08:00).
+      TZ: ${TZ:-Europe/Paris}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8000:8000"
+    volumes:
+      # Persiste les captures d'écran (gowitness) et les templates nuclei.
+      - quintus_data:/data
+    restart: unless-stopped
+
+volumes:
+  quintus_db_data:
+  quintus_data:

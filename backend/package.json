@@ -1,0 +1,41 @@
+{
+  "name": "quintus-backend",
+  "version": "2.3.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Quintus — Cartographie de surface d'attaque (ASM). API Express + Prisma, auth locale/LDAPS, orchestration nmap/nuclei.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/*.test.js",
+    "seed": "node prisma/seed.js",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate deploy",
+    "prisma:generate": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "bcryptjs": "^2.4.3",
+    "compression": "^1.7.5",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",
+    "fast-xml-parser": "^5.12.2",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "ldapts": "^7.3.1",
+    "morgan": "^1.10.0",
+    "node-cron": "^4.6.2",
+    "nodemailer": "^11.2.0",
+    "prisma": "^5.22.0",
+    "undici": "^6.29.2"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  }
+}

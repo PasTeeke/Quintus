@@ -1,0 +1,26 @@
+# Quintus derrière un proxy en conteneur, sur le réseau Docker « edge ».
+# S'ajoute à docker-compose.yml : aucun port publié, les données d'une installation locale restent.
+#
+# Mise en place (voir docs/DEPLOYMENT.md pour le détail) :
+#   1) docker network create edge        # une seule fois, partagé
+#   2) raccordez le Caddy (ou Nginx/Traefik) partagé au réseau "edge"
+#   3) ajoutez dans son Caddyfile :   asm.exemple.fr { reverse_proxy quintus:8000 }
+#   4) lancez Quintus avec ce fichier :
+#        docker compose -f docker-compose.yml -f docker-compose.shared.yml up -d --build
+#
+# Le conteneur back-end s'appelle "quintus" : il est joignable sous ce nom depuis
+# le réseau "edge". La base reste sur le réseau interne par défaut (non exposée).
+
+services:
+  backend:
+    environment:
+      TRUST_PROXY: "true"
+    # Plus de port publié sur l'hôte : tout passe par le proxy partagé.
+    ports: !reset []
+    networks:
+      - default
+      - edge
+
+networks:
+  edge:
+    external: true

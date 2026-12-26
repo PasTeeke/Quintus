@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="fr" data-app="quintus" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Quintus — Gestion de surface d'attaque</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%237a4b00'/%3E%3Ctext x='16' y='23.5' font-family='sans-serif' font-size='21' font-weight='700' text-anchor='middle' fill='%23fff'%3EQ%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/suite/suite.css">
+<script src="/suite/suite.js"></script>
+<script src="/suite/vendor/cytoscape-3.30.2.min.js"></script>
+<script src="/suite/carto.js"></script>
+<style>
+  table{ table-layout:fixed; } @media (max-width:900px){ table{ min-width:600px; } } td{ overflow-wrap:anywhere; }
+  .riskbar{ display:flex; align-items:center; gap:16px; flex-wrap:wrap; } .riskscore{ font-size:44px; font-weight:750; line-height:1; letter-spacing:-.03em; }
+  .risklvl{ --c:var(--info); padding:3px 11px; border-radius:3px; background:color-mix(in srgb,var(--c) 12%,var(--surface)); color:var(--c); font-weight:650; }
+  .lvl-faible{ --c:var(--ok); } .lvl-moyen{ --c:var(--med); } .lvl-élevé{ --c:var(--high); } .lvl-critique{ --c:var(--crit); }
+  .track{ flex:1; min-width:160px; height:9px; border-radius:2px; background:var(--border); overflow:hidden; } .track > i{ display:block; height:100%; }
+  .factors{ display:grid; margin-top:12px; } .factor{ display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-top:1px solid var(--border); font-size:14px; } .factor:first-child{ border-top:0; } .factor b{ font-family:var(--mono); }
+
+  .counters{ display:flex; gap:8px 20px; flex-wrap:wrap; } .counter{ color:var(--muted); font-size:14px; } .counter b{ color:var(--text); }
+  .web-item,.vuln,.change{ padding:11px 0; border-top:1px solid var(--border); } .web-item:first-child,.vuln:first-child,.change:first-child{ border-top:0; padding-top:0; }
+  .web-url{ word-break:break-all; } .web-title{ margin-top:2px; color:var(--muted); font-size:14px; } .tags{ margin-top:8px; } .tag .cat{ margin-left:5px; color:var(--muted); }
+  .sec-headers{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .sh{ padding:2px 8px; border:1px solid var(--border); border-radius:3px; color:var(--muted); font-size:13px; } .sh.has{ color:var(--ok); border-color:currentColor; } .sh.miss{ color:var(--high); border-color:currentColor; }
+  .vuln,.change{ display:flex; align-items:flex-start; gap:12px; } .vuln .sev,.change .sev{ flex:0 0 76px; text-align:center; }
+  .vuln-meta{ margin-top:2px; font-family:var(--mono); font-size:13px; color:var(--muted); word-break:break-all; }
+  details summary{ margin-top:10px; color:var(--muted); cursor:pointer; } details pre{ margin-top:8px; padding:10px; max-height:240px; overflow:auto; border-radius:4px; background:var(--surface-2); font:13px/1.5 var(--mono); white-space:pre-wrap; word-break:break-word; }
+  .ai-out{ max-width:75ch; white-space:pre-wrap; } .status-tag{ margin-left:8px; font-size:13px; font-weight:500; color:var(--muted); } .st-error{ color:var(--danger); } .st-unavailable,.st-disabled{ color:var(--med); }
+  .dork-cat{ margin-top:18px; } .dork-cat > h4{ margin-bottom:4px; font-size:14px; } .dork{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid var(--border); } .dork .q{ font-family:var(--mono); font-size:13.5px; word-break:break-all; }
+  .shots{ display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; } .shots figure{ overflow:hidden; border:1px solid var(--border); border-radius:4px; } .shots img{ display:block; width:100%; height:150px; object-fit:cover; object-position:top; background:var(--surface-2); } .shots figcaption{ padding:6px 8px; font-size:13px; color:var(--muted); word-break:break-all; }
+  .change .d{ margin-top:2px; color:var(--muted); font-size:14px; word-break:break-word; } .change.new .t::after{ content:"nouveau"; margin-left:8px; color:var(--accent); font-size:13px; font-weight:650; }
+  .choices{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; margin:0 0 14px; padding:0; border:0; } .choices legend{ margin-bottom:6px; font-weight:600; font-size:14px; }
+  .choice{ display:block; margin:0; padding:12px 14px; border:1px solid var(--field); border-radius:4px; background:var(--surface); font-weight:400; cursor:pointer; } .choice b{ display:block; } .choice span{ color:var(--muted); font-size:13.5px; } .choice input{ float:right; width:auto; margin:3px 0 0 8px; }
+  .choice:has(:checked){ border-color:var(--accent); background:var(--accent-weak); } .choice:has(:focus-visible){ outline:2px solid var(--accent); outline-offset:2px; }
+  .settings{ display:grid; grid-template-columns:200px minmax(0,1fr); gap:20px; align-items:start; } .settings-nav{ display:grid; gap:2px; position:sticky; top:16px; } .settings-nav button{ display:flex; justify-content:space-between; gap:8px; padding:8px 12px; border:0; border-left:3px solid transparent; background:none; color:var(--text); text-align:left; font-size:14.5px; cursor:pointer; } .settings-nav button:hover{ background:var(--surface-2); } .settings-nav button.on{ border-color:var(--accent); background:var(--accent-weak); font-weight:650; } .settings-nav i{ font-style:normal; color:var(--muted); font-size:13px; }
+  .opt{ display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,300px); gap:6px 24px; align-items:start; padding:14px 0; border-top:1px solid var(--border); } .opt:first-of-type{ border-top:0; } .opt > div > label{ margin:0; font-weight:600; } .opt .help{ margin-top:2px; color:var(--muted); font-size:13.5px; } .opt input:not([type=checkbox]),.opt select,.opt textarea{ width:100%; margin:0; } .opt .switch{ justify-self:end; } .opt .err{ grid-column:1/-1; font-size:13.5px; } .opt .undo{ padding:0; border:0; background:none; color:var(--accent); font-size:13px; text-decoration:underline; cursor:pointer; }
+  .savebar{ position:sticky; bottom:0; display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px -18px -18px; padding:12px 18px; border-top:1px solid var(--border); background:var(--surface); } .savebar .msg{ margin:0; }
+  .progress{ display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; } .progress span{ padding:3px 10px; border:1px solid var(--border); border-radius:3px; color:var(--muted); font-size:13.5px; } .progress .running{ border-color:var(--accent); color:var(--accent); } .progress .done{ border-color:var(--ok); color:var(--ok); }
+  .finding{ display:grid; grid-template-columns:86px minmax(0,1fr) auto; gap:4px 14px; align-items:start; padding:12px 0; border-top:1px solid var(--border); } .finding:first-child{ border-top:0; } .finding .sev{ justify-self:start; align-self:start; } .finding .d{ color:var(--muted); font-size:14px; overflow-wrap:anywhere; }
+  @media (max-width:760px){ .settings{ grid-template-columns:minmax(0,1fr); } .settings-nav{ position:static; display:flex; overflow-x:auto; } .settings-nav button{ white-space:nowrap; border-left:0; border-bottom:3px solid transparent; } .opt{ grid-template-columns:minmax(0,1fr); } .opt .switch{ justify-self:start; } .finding{ grid-template-columns:minmax(0,1fr); } }
+  .mod{ padding:12px 0; border-top:1px solid var(--border); } .mod:first-child{ border-top:0; } .mod-head{ display:grid; grid-template-columns:44px minmax(0,1fr) 150px 210px 92px; gap:6px 14px; align-items:center; } .mod-head select,.mod-head input{ margin:0; } .mod.off .mod-name b{ color:var(--muted); font-weight:500; }
+  .delay{ display:grid; grid-template-columns:minmax(0,1fr) 104px; gap:6px; } .mod-more{ margin:12px 0 4px 58px; padding:0 16px; border-left:3px solid var(--accent); background:var(--surface-2); }
+  .mod-cols{ color:var(--muted); font-size:13px; padding-bottom:6px; border-bottom:1px solid var(--border); }
+  @media (max-width:900px){ .mod-cols{ display:none; } .mod-head{ grid-template-columns:44px minmax(0,1fr) minmax(0,1fr); } .mod-name{ grid-column:2/-1; } .mod-head > :nth-child(3){ grid-column:1/-1; } .mod-head .delay{ grid-column:1/3; } .mod-more{ margin-left:0; } }
+  .chip .dotk{ width:7px; height:7px; border-radius:50%; border:1px solid currentColor; } .chip.on .dotk{ background:currentColor; }
+</style>
+</head>
+<body>
+
+<!-- ===================== CONNEXION ===================== -->
+<div id="login" class="login-wrap">
+  <button class="ghost themetoggle" onclick="toggleTheme()">Mode sombre</button>
+  <div class="login">
+    <div class="brand"><span class="logo">Q</span><div><div class="wordmark" id="brandName">Quintus</div><div class="sub">Gestion de surface d'attaque</div></div></div>
+    <div class="card">
+      <h2>Se connecter</h2>
+      <div id="provSeg" class="seg hidden">
+        <button id="provLocal" class="on" type="button" onclick="setProv('local')">Compte local</button>
+        <button id="provLdap" type="button" onclick="setProv('ldap')">Active Directory</button>
+      </div>
+      <label id="userLabel">Adresse e-mail</label>
+      <input id="username" autocomplete="username" placeholder="prenom.nom@entreprise.com" />
+      <label>Mot de passe</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="********" onkeydown="if(event.key==='Enter')doLogin()" />
+      <button class="btn block" id="loginBtn" onclick="doLogin()">Connexion</button>
+      <div id="loginMsg" class="msg"></div>
+    </div>
+    <p class="sm muted" style="text-align:center;margin-top:16px">Outil d'audit à usage autorisé uniquement.</p>
+  </div>
+</div>
+
+<!-- ===================== APPLICATION ===================== -->
+<div id="app" class="hidden">
+  <div class="topbar">
+    <span class="logo">Q</span><span class="wordmark">Quintus</span>
+    <nav class="nav" id="nav" aria-label="Rubriques"></nav>
+    <span class="spacer"></span>
+    <button class="ghost" onclick="toggleTheme()" id="themeBtn">Mode sombre</button>
+    <div class="userbox"><b id="meName">—</b><span id="meRole">—</span></div>
+    <div class="avatar" id="meAvatar">?</div>
+    <button class="ghost" onclick="logout()">Quitter</button>
+  </div>
+  <div class="content" id="views"></div>
+</div>
+
+<script>
+/* ===================== État & utilitaires ===================== */
+const S = { me:null, config:{}, view:"dashboard", report:null, token:localStorage.getItem("quintus_token")||null };
+const $ = (s,r=document)=>r.querySelector(s);
+const esc = (s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = (d)=>d?new Date(d).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}):"—";
+function since(d){ if(!d) return "—"; const s=(Date.now()-new Date(d))/1000; if(s<60) return "à l'instant"; if(s<3600) return `il y a ${Math.floor(s/60)} min`; if(s<86400) return `il y a ${Math.floor(s/3600)} h`; return `il y a ${Math.floor(s/86400)} j`; }
+const sevBadge = (s)=>`<span class="sev sev-${esc(s)}">${esc(SEV_NAMES[s]||s)}</span>`;
+const SEV_NAMES = {critical:"critique",high:"élevée",medium:"moyenne",low:"faible",info:"info"};
+const riskBadge = (l)=>`<span class="risklvl lvl-${esc(l)}">${esc(l)}</span>`;
+const riskColor = (l)=>({faible:"var(--ok)",moyen:"var(--med)","élevé":"var(--high)",critique:"var(--crit)"}[l]||"var(--muted)");
+const SEV_COLOR = {critical:"var(--crit)",high:"var(--high)",medium:"var(--med)",low:"var(--low)",info:"var(--info)"};
+
+const MODULE_LABELS = { whois:"WHOIS", dns:"DNS", ports:"Ports (nmap)", tls:"Certificats TLS", web:"Technologies web",
+  crtsh:"crt.sh (certs/sous-domaines)", subdomains:"Sous-domaines (subfinder + brute)", dirbust:"Répertoires (ffuf)",
+  screenshots:"Captures d'écran", vulns:"Vulnérabilités (nuclei + nikto)", exploits:"Exploits / CVE (ExploitDB + NVD)",
+  reputation:"Réputation (abuse.ch + InternetDB)", typosquat:"Typosquatting (domaines sosies)", shodan:"Shodan", censys:"Censys" };
+const MODULE_GROUPS = [
+  ["Reconnaissance", ["whois","dns","ports","crtsh","subdomains"]],
+  ["Protection de la marque", ["typosquat"]],
+  ["Surface web", ["web","tls","dirbust","screenshots"]],
+  ["Vulnérabilités & menaces", ["vulns","exploits","reputation"]],
+  ["Enrichissement passif (clé requise)", ["shodan","censys"]],
+];
+
+/* ===================== Client API ===================== */
+async function api(path, opts={}){
+  const headers = Object.assign({}, opts.headers);
+  if(opts.body && typeof opts.body!=="string"){ headers["Content-Type"]="application/json"; opts.body=JSON.stringify(opts.body); }
+  if(S.token) headers["Authorization"]="Bearer "+S.token;
+  const res = await fetch(path,{...opts,headers});
+  if(res.status===401){ logout(); throw new Error("Session expirée."); }
+  const txt = await res.text();
+  let data; try{ data = txt?JSON.parse(txt):{}; }catch{ data={error:txt}; }
+  if(!res.ok) throw Object.assign(new Error(data.error||`Erreur ${res.status}`),{errors:data.errors});
+  return data;
+}
+
+/* ===================== Thème ===================== */
+const cssv = (n)=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function applyTheme(t){ document.documentElement.setAttribute("data-theme",t); localStorage.setItem("quintus_theme",t);
+  document.querySelectorAll("#themeBtn,.themetoggle").forEach(b=>b.textContent=t==="dark"?"Mode clair":"Mode sombre"); }
+function toggleTheme(){ applyTheme(document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark"); }
+applyTheme(localStorage.getItem("quintus_theme")||"light");
+
+/* ===================== Connexion ===================== */
+let provider="local";
+function setProv(p){ provider=p; $("#provLocal").classList.toggle("on",p==="local"); $("#provLdap").classList.toggle("on",p==="ldap");
+  $("#userLabel").textContent = p==="ldap"?"Identifiant Active Directory":"Adresse e-mail";
+  $("#username").placeholder = p==="ldap"?"prenom.nom":"prenom.nom@entreprise.com"; }
+async function doLogin(){
+  const btn=$("#loginBtn"), msg=$("#loginMsg");
+  const username=$("#username").value.trim(), password=$("#password").value;
+  if(!username||!password){ msg.className="msg err"; msg.textContent="Renseignez vos identifiants."; return; }
+  btn.disabled=true; msg.className="msg muted"; msg.textContent="Connexion…";
+  try{
+    const data = await api("/api/auth/login",{method:"POST",body:{username,password,provider}});
+    S.token = data.token; localStorage.setItem("quintus_token",data.token); S.me=data.user;
+    await boot();
+  }catch(e){ msg.className="msg err"; msg.textContent=e.message; btn.disabled=false; }
+}
+function logout(){ localStorage.removeItem("quintus_token"); S.token=null; S.me=null; $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); $("#loginBtn").disabled=false; $("#password").value=""; }
+
+/* ===================== Amorçage ===================== */
+async function loadConfig(){ try{ S.config = await api("/api/config"); }catch{ S.config={orgName:"Quintus",modules:[]}; }
+  $("#brandName").textContent=S.config.orgName||"Quintus"; document.title=(S.config.orgName||"Quintus")+" — ASM";
+  if(S.config.ldapEnabled) $("#provSeg").classList.remove("hidden"); }
+async function tryResume(){ if(!S.token) return false; try{ S.me = await api("/api/auth/me"); return true; }catch{ return false; } }
+async function boot(){
+  if(!S.me){ try{ S.me = await api("/api/auth/me"); }catch{ logout(); return; } }
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#meName").textContent=S.me.displayName||S.me.email; $("#meRole").textContent=S.me.role==="admin"?"Administrateur":"Analyste";
+  $("#meAvatar").textContent=(S.me.displayName||S.me.email||"?").trim()[0].toUpperCase();
+  renderNav(); showView(S.view||"dashboard");
+}
+function isAdmin(){ return S.me?.role==="admin"; }
+
+/* ===================== Navigation ===================== */
+const NAV = [
+  ["dashboard","Tableau de bord"], ["scan","Analyser"], ["assets","Actifs"], ["findings","Constats"],
+  ["monitoring","Surveillance"], ["dorking","Dorking"], ["admin","Administration",true],
+];
+function renderNav(){
+  $("#nav").innerHTML = NAV.filter(n=>!n[2]||isAdmin()).map(([id,label])=>
+    `<button data-view="${id}" class="${S.view===id?"on":""}">${esc(label)}</button>`).join("");
+  $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>showView(b.dataset.view));
+}
+async function showView(id){
+  S.view=id; renderNav();
+  const c=$("#views"); c.innerHTML=`<div class="card muted">Chargement…</div>`;
+  try{ await (VIEWS[id]||VIEWS.dashboard)(c); }
+  catch(e){ c.innerHTML=`<div class="card err">Erreur : ${esc(e.message)}</div>`; }
+}
+const VIEWS = {};
+
+/* Statut d'une section de rapport (ok/error/unavailable/disabled) */
+function sectionTag(sec){
+  if(!sec||sec.status==="ok") return "";
+  const label = sec.status==="unavailable"?"outil indisponible":sec.status==="disabled"?"désactivé":"erreur";
+  return `<span class="status-tag st-${sec.status}" title="${esc(sec.error||"")}">${label}</span>`;
+}
+const okd = (sec)=> sec&&sec.status==="ok"?sec.data:null;
+/* ===================== Carte de surface ===================== */
+function buildMap(el, report){
+  const m=report.modules||{}, nodes=[], edges=[], seen=new Set();
+  const add=(parent,n)=>{ if(seen.has(n.id)) return; seen.add(n.id); nodes.push(n); if(parent) edges.push({source:parent,target:n.id}); };
+  const host=report.host||report.target, root="host:"+host, ips=report.resolution?.data?.ips||[];
+  const serious=(s)=>["critical","high"].includes(s);
+  add(null,{id:root,kind:"host",label:host});
+  for(const ip of ips) add(root,{id:"ip:"+ip,kind:"ip",label:ip,detail:(report.resolution.data.reverse?.[ip]||[]).toString()});
+  // nmap ne scanne que la première adresse.
+  const machine=ips[0]?"ip:"+ips[0]:root;
+  for(const p of (okd(m.ports)||[])){ const id="port:"+p.port; add(machine,{id,kind:"port",label:p.port+(p.service?"/"+p.service:""),detail:"Port ouvert "+p.port+"/"+(p.protocol||"tcp")});
+    if(p.product) add(id,{id:"svc:"+p.port,kind:"service",label:[p.product,p.version].filter(Boolean).join(" ")}); }
+  // « http://hôte/chemin » ou « hôte:port » : rattache au port trouvé, sinon à la cible.
+  const portOf=(at)=>{ const web=/^(https?):\/\//.exec(at||""), p=/^(?:https?:\/\/)?[^/]*:(\d+)(?:\/|$)/.exec(at||"")?.[1]||(web&&(web[1]==="https"?443:80)); return seen.has("port:"+p)?"port:"+p:root; };
+  for(const w of (okd(m.web)||[])) for(const t of (w.technologies||[])) add(portOf(w.final_url||w.url),{id:"tech:"+t.name,kind:"tech",label:t.name,detail:t.category});
+  (okd(m.vulns)||[]).forEach((v,i)=>add(portOf(v.matched_at),{id:"vuln:"+i,kind:"vuln",label:v.name,alert:serious(v.severity),detail:"Gravité : "+({critical:"critique",high:"élevée",medium:"moyenne",low:"faible"}[v.severity]||"information")+(v.matched_at?"\n"+v.matched_at:"")}));
+  for(const s of (okd(m.subdomains)||[])) add(root,{id:"sub:"+s.name,kind:"subdomain",label:s.name,detail:s.ip});
+  for(const d of (okd(m.crtsh)?.subdomains||[])) add(root,{id:"sub:"+d,kind:"subdomain",label:d,detail:"Vu dans crt.sh"});
+  return carto(el,{nodes,edges,root});
+}
+
+/* ===================== Compteurs de synthèse ===================== */
+function summarize(r){
+  const m=r.modules||{}; const web=okd(m.web)||[]; const tls=okd(m.tls)||[];
+  const techs=new Set(); for(const w of web) for(const t of (w.technologies||[])) techs.add(t.name);
+  const subs=new Set(); for(const s of (okd(m.subdomains)||[])) subs.add(s.name); for(const d of (okd(m.crtsh)?.subdomains||[])) subs.add(d);
+  const vbs={critical:0,high:0,medium:0,low:0,info:0}; for(const v of (okd(m.vulns)||[])) vbs[v.severity]=(vbs[v.severity]||0)+1;
+  let certMin=null; for(const c of tls){ const d=Math.round((new Date(c.not_after)-Date.now())/864e5); certMin=certMin==null?d:Math.min(certMin,d); }
+  const rep=okd(m.reputation); const typo=okd(m.typosquat);
+  return { ips:(r.resolution?.data?.ips||[]).length, typosquat:(typo?.results?.length||0), typosquatFresh:(typo?.fresh||0), ports:(okd(m.ports)||[]).length, subs:subs.size, techs:techs.size,
+    vulns:(okd(m.vulns)||[]).length, vbs, exploits:(okd(m.exploits)||[]).length,
+    rep:rep?((rep.urlhaus?.length||0)+(rep.threatfox?.length||0)):0, certMin };
+}
+
+/* ===================== Rendu du rapport ===================== */
+function card(title, sec, inner){ return `<div class="card"><div class="card-head"><h3>${esc(title)}${sectionTag(sec)}</h3></div>${inner}</div>`; }
+
+function renderReport(r){
+  const m=r.modules||{}; const risk=r.risk||{score:0,level:"inconnu",factors:[]}; const sum=summarize(r); let h="";
+
+  // Bandeau de risque
+  h+=`<div class="card"><div class="riskbar">
+      <div class="riskscore" style="color:${riskColor(risk.level)}">${risk.score}</div>
+      <div>${riskBadge(risk.level)}<div class="sm muted" style="margin-top:5px">Score de risque /100</div></div>
+      <div class="track"><i style="width:${risk.score}%;background:${riskColor(risk.level)}"></i></div>
+    </div>${(risk.factors||[]).length?`<div class="factors">${risk.factors.map(f=>`<div class="factor"><span>${esc(f.label)}</span><b>+${f.points}</b></div>`).join("")}</div>`:""}</div>`;
+
+  // Carte + compteurs
+  const cnt=[["Adresses IP",sum.ips],["Ports ouverts",sum.ports],["Sous-domaines",sum.subs],["Technologies",sum.techs],["Vulnérabilités",sum.vulns],["Exploits/CVE",sum.exploits]];
+  h+=`<div class="card"><div class="card-head"><h3>Cartographie de la surface</h3>
+      <div class="counters">${cnt.map(([l,n])=>`<span class="counter">${l} <b>${n}</b></span>`).join("")}</div></div>
+      <div id="mapEl"></div></div>`;
+
+  // Résolution
+  const res=r.resolution?.data;
+  if(res) h+=card("Résolution", r.resolution, `<div class="meta">
+    <div><span class="k">Cible</span><span class="v mono">${esc(r.target)}</span></div>
+    <div><span class="k">Type</span><span class="v">${esc(res.type)}</span></div>
+    <div><span class="k">Adresses IP</span><span class="v mono">${(res.ips||[]).map(esc).join(", ")||"—"}</span></div>
+    ${res.reverse&&Object.keys(res.reverse).length?`<div><span class="k">DNS inverse</span><span class="v mono">${Object.values(res.reverse).flat().map(esc).join(", ")}</span></div>`:""}
+  </div>`);
+
+  // Ports
+  if(m.ports){ const d=okd(m.ports)||[]; h+=card("Ports & services", m.ports, d.length?`<table><thead><tr><th>Port</th><th>Service</th><th>Produit</th><th>Version</th></tr></thead><tbody>
+    ${d.map(p=>`<tr><td class="mono">${p.port}/${esc(p.protocol||"tcp")}</td><td>${esc(p.service||"—")}</td><td>${esc(p.product||"—")}</td><td class="mono">${esc(p.version||"—")}</td></tr>`).join("")}</tbody></table>`
+    :`<p class="muted sm">Aucun port ouvert détecté.</p>`); }
+
+  // Web (technos + en-têtes)
+  if(m.web){ const d=okd(m.web)||[]; h+=card("Technologies & en-têtes web", m.web, d.length?d.map(w=>`<div class="web-item">
+    <div class="web-url"><a href="${safeUrl(w.final_url||w.url)}" target="_blank" rel="noopener">${esc(w.final_url||w.url)}</a> <span class="badge">HTTP ${w.status}</span></div>
+    ${w.title?`<div class="web-title">${esc(w.title)}</div>`:""}
+    ${w.server?`<div class="sm muted" style="margin-top:4px">Serveur : <span class="mono">${esc(w.server)}</span></div>`:""}
+    ${(w.technologies||[]).length?`<div class="tags">${w.technologies.map(t=>`<span class="tag">${esc(t.name)}${t.category?`<span class="cat">${esc(t.category)}</span>`:""}</span>`).join("")}</div>`:""}
+    ${w.security_headers?`<div class="sec-headers">${Object.entries(w.security_headers).map(([k,v])=>`<span class="sh ${v?"has":"miss"}">${esc(k)} ${v?"✓":"✗"}</span>`).join("")}</div>`:""}
+  </div>`).join(""):`<p class="muted sm">Aucun service web détecté.</p>`); }
+
+  // TLS
+  if(m.tls){ const d=okd(m.tls)||[]; h+=card("Certificats TLS", m.tls, d.length?d.map(c=>{ const days=Math.round((new Date(c.not_after)-Date.now())/864e5);
+    return `<div class="meta"><div><span class="k">Port</span><span class="v mono">${c.port}</span></div>
+    <div><span class="k">Sujet</span><span class="v mono">${esc(c.subject||"—")}</span></div>
+    <div><span class="k">Émetteur</span><span class="v">${esc(c.issuer||"—")}</span></div>
+    <div><span class="k">Expiration</span><span class="v"><span class="mono">${esc((c.not_after||"").slice(0,10))}</span> <span class="badge ${days<21?"sev sev-high":""}">${days} j</span></span></div>
+    <div><span class="k">Protocole</span><span class="v mono">${esc(c.tls_version||"—")}</span></div>
+    ${(c.sans||[]).length?`<div><span class="k">SAN</span><span class="v mono">${c.sans.slice(0,12).map(esc).join(", ")}${c.sans.length>12?"…":""}</span></div>`:""}</div>`;}).join("")
+    :`<p class="muted sm">Aucun certificat récupéré.</p>`); }
+
+  // Sous-domaines (subfinder/brute + crt.sh fusionnés)
+  const subSet=new Map(); for(const s of (okd(m.subdomains)||[])) subSet.set(s.name,{ip:s.ip,src:s.source}); for(const d of (okd(m.crtsh)?.subdomains||[])) if(!subSet.has(d)) subSet.set(d,{src:"crt.sh"});
+  if(m.subdomains||m.crtsh){ const arr=[...subSet.entries()]; h+=card("Sous-domaines", m.subdomains||m.crtsh, arr.length?`<table><thead><tr><th>Sous-domaine</th><th>IP</th><th>Source</th></tr></thead><tbody>
+    ${arr.slice(0,300).map(([n,v])=>`<tr><td class="mono">${esc(n)}</td><td class="mono">${esc(v.ip||"—")}</td><td><span class="badge">${esc(v.src||"—")}</span></td></tr>`).join("")}</tbody></table>
+    ${arr.length>300?`<p class="sm muted" style="margin-top:8px">${arr.length} sous-domaines (300 affichés).</p>`:""}`
+    :`<p class="muted sm">Aucun sous-domaine découvert.</p>`); }
+
+  // Typosquatting — domaines sosies
+  if(m.typosquat){ const t=okd(m.typosquat); h+=card("Typosquatting — domaines sosies", m.typosquat, (t&&t.results&&t.results.length)?`
+    <div class="sm muted" style="margin-bottom:10px">${t.registered} domaine(s) enregistré(s) sur ${t.checked} variantes testées · <b style="color:${t.fresh?"var(--high)":"inherit"}">${t.fresh} récent(s)</b> — base <span class="mono">${esc(t.base||"")}</span></div>
+    <table><thead><tr><th>Domaine sosie</th><th>Technique</th><th>IP</th><th>Enregistré</th><th>Registrar</th></tr></thead><tbody>
+    ${t.results.slice(0,150).map(r=>`<tr><td class="mono">${esc(r.domain)}${r.display?` <span class="muted sm">(${esc(r.display)})</span>`:""}${r.fresh?` <span class="sev sev-high">récent</span>`:""}</td><td class="sm">${esc(r.technique||"—")}</td><td class="mono sm">${esc(r.ip||"—")}</td><td class="sm">${r.created?esc(String(r.created).slice(0,10))+(r.age_days!=null?` (${r.age_days} j)`:""):"—"}</td><td class="sm muted">${esc(r.registrar||"—")}</td></tr>`).join("")}</tbody></table>
+    ${t.results.length>150?`<p class="sm muted" style="margin-top:8px">${t.results.length} sosies (150 affichés).</p>`:""}`
+    :`<p class="muted sm">Aucun domaine sosie enregistré détecté${t?` (${t.checked} variantes testées)`:""}.</p>`); }
+
+  // Répertoires (ffuf)
+  if(m.dirbust){ const d=okd(m.dirbust)||[]; h+=card("Répertoires & fichiers (ffuf)", m.dirbust, d.length?`<table><thead><tr><th>URL</th><th>Code</th><th>Taille</th></tr></thead><tbody>
+    ${d.slice(0,200).map(x=>`<tr><td class="mono" style="word-break:break-all"><a href="${safeUrl(x.url)}" target="_blank" rel="noopener">${esc(x.url)}</a></td><td class="mono">${x.status}</td><td class="mono">${x.length}</td></tr>`).join("")}</tbody></table>`
+    :`<p class="muted sm">Aucun chemin découvert.</p>`); }
+
+  // Captures d'écran
+  if(m.screenshots){ const d=okd(m.screenshots)||[]; h+=card("Captures d'écran", m.screenshots, d.length?`<div class="shots">
+    ${d.map(s=>`<figure><a target="_blank" rel="noopener"><img data-shot="${encodeURIComponent(s.file)}" alt="Capture de ${esc(s.url)}"></a><figcaption>${esc(s.url)}</figcaption></figure>`).join("")}</div>`
+    :`<p class="muted sm">Aucune capture réalisée.</p>`); }
+
+  // Vulnérabilités (nuclei + nikto)
+  if(m.vulns){ const d=okd(m.vulns)||[]; h+=card("Vulnérabilités (nuclei + nikto)", m.vulns, d.length?d.map(v=>`<div class="vuln">
+    ${sevBadge(v.severity)}<div style="flex:1"><div class="vuln-name">${esc(v.name)} <span class="badge">${esc(v.source||"")}</span></div>
+    ${v.matched_at?`<div class="vuln-meta">${esc(v.matched_at)}</div>`:""}</div></div>`).join("")
+    :`<p class="muted sm">Aucune vulnérabilité détectée par les sondes.</p>`); }
+
+  // Exploits / CVE
+  if(m.exploits){ const d=okd(m.exploits)||[]; h+=card("Exploits & CVE (ExploitDB + NVD)", m.exploits, d.length?`<table><thead><tr><th>Référence</th><th>Intitulé</th><th>CVE</th><th>Source</th></tr></thead><tbody>
+    ${d.slice(0,200).map(e=>`<tr><td class="mono">${e.url?`<a href="${safeUrl(e.url)}" target="_blank" rel="noopener">${esc(e.id||e.cve||"—")}</a>`:esc(e.id||e.cve||"—")}</td><td>${esc(e.title||"—")}</td><td class="mono">${esc(e.cve||"—")}</td><td><span class="badge">${esc(e.source)}</span></td></tr>`).join("")}</tbody></table>`
+    :`<p class="muted sm">Aucun exploit/CVE public correspondant.</p>`); }
+
+  // Réputation
+  if(m.reputation){ const rep=okd(m.reputation)||{}; const idb=rep.internetdb; let inner="";
+    if(idb) inner+=`<div class="meta"><div><span class="k">Shodan InternetDB</span><span class="v">${idb.ports?.length||0} port(s), ${idb.vulns?.length||0} CVE, ${idb.tags?.length||0} tag(s)</span></div>
+      ${idb.vulns?.length?`<div><span class="k">CVE connues</span><span class="v mono">${idb.vulns.slice(0,15).map(esc).join(", ")}${idb.vulns.length>15?"…":""}</span></div>`:""}
+      ${idb.tags?.length?`<div><span class="k">Étiquettes</span><span class="v">${idb.tags.map(esc).join(", ")}</span></div>`:""}</div>`;
+    const hits=(rep.urlhaus||[]).length+(rep.threatfox||[]).length;
+    if(hits) inner+=`<div class="notice warn" style="margin-top:10px">Présence sur abuse.ch : ${(rep.urlhaus||[]).length} URLhaus, ${(rep.threatfox||[]).length} ThreatFox.</div>`;
+    else if(idb) inner+=`<p class="sm muted" style="margin-top:8px">Aucune correspondance abuse.ch.</p>`;
+    if(!idb&&!hits) inner=`<p class="muted sm">Aucune donnée de réputation (clé abuse.ch requise pour URLhaus/ThreatFox).</p>`;
+    h+=card("Réputation & menaces", m.reputation, inner); }
+
+  // Shodan / Censys
+  if(m.shodan){ const d=okd(m.shodan); h+=card("Shodan", m.shodan, d?`<div class="meta">
+    <div><span class="k">Organisation</span><span class="v">${esc(d.org||"—")}</span></div><div><span class="k">Ports</span><span class="v mono">${(d.ports||[]).join(", ")||"—"}</span></div>
+    <div><span class="k">CVE</span><span class="v mono">${(d.vulns||[]).slice(0,15).map(esc).join(", ")||"—"}</span></div></div>`:`<p class="muted sm">${esc(m.shodan.error||"Non disponible")}</p>`); }
+  if(m.censys){ const d=okd(m.censys); h+=card("Censys", m.censys, d?`<div class="meta">
+    <div><span class="k">AS</span><span class="v">${esc(d.autonomous_system||"—")}</span></div>
+    <div><span class="k">Services</span><span class="v mono">${(d.services||[]).map(s=>s.port+"/"+s.service).join(", ")||"—"}</span></div></div>`:`<p class="muted sm">${esc(m.censys.error||"Non disponible")}</p>`); }
+
+  // WHOIS / DNS (repliés)
+  if(m.whois){ const d=okd(m.whois); h+=card("WHOIS", m.whois, d?`<details open><summary>Enregistrement WHOIS</summary><pre>${esc(typeof d==="string"?d:(d.raw||JSON.stringify(d,null,2)))}</pre></details>`:`<p class="muted sm">${esc(m.whois.error||"—")}</p>`); }
+  if(m.dns){ const d=okd(m.dns); h+=card("Enregistrements DNS", m.dns, d?`<pre>${esc(JSON.stringify(d,null,2))}</pre>`:`<p class="muted sm">${esc(m.dns.error||"—")}</p>`); }
+
+  return h;
+}
+
+/* ===================== Export ===================== */
+function download(name, text, type="application/json"){ const b=new Blob([text],{type}); const u=URL.createObjectURL(b); const a=document.createElement("a"); a.href=u; a.download=name; a.click(); URL.revokeObjectURL(u); }
+function exportJSON(r){ download(`quintus-${r.host||r.target}-${Date.now()}.json`, JSON.stringify(r,null,2)); }
+// Une cellule qui commence par = + - @ serait exécutée comme formule par un tableur.
+function downloadCSV(name, rows){ download(name, "\ufeff"+rows.map(r=>r.map(c=>`"${String(c).replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')}"`).join(",")).join("\n"), "text/csv"); }
+function exportCSV(r){
+  const rows=[["section","valeur","détail"]]; const m=r.modules||{};
+  for(const p of (okd(m.ports)||[])) rows.push(["port",p.port,`${p.service||""} ${p.product||""} ${p.version||""}`.trim()]);
+  const subs=new Set(); for(const s of (okd(m.subdomains)||[])) subs.add(s.name); for(const d of (okd(m.crtsh)?.subdomains||[])) subs.add(d);
+  for(const d of subs) rows.push(["sous-domaine",d,""]);
+  for(const v of (okd(m.vulns)||[])) rows.push(["vulnérabilité",v.name,`${v.severity} ${v.matched_at||""}`]);
+  for(const e of (okd(m.exploits)||[])) rows.push(["exploit",e.id||e.cve||"",e.title||""]);
+  downloadCSV(`quintus-${r.host||r.target}-${Date.now()}.csv`, rows);
+}
+/* ===================== Suivi d'un scan ===================== */
+const MODULE_STATE = { waiting:"en attente", running:"en cours", done:"terminé" };
+// Suit un scan jusqu'à la fin et rend son enregistrement. Quitter la page n'arrête pas le scan.
+async function followScan(id, box){
+  let stopping=false;
+  for(;;){
+    const run = await api(`/api/scans/${id}`);
+    if(run.status==="error") throw new Error(run.error||"Le scan a échoué.");
+    if(run.status==="done") return run;
+    if(!box.isConnected) return null;
+    box.className="msg";
+    box.innerHTML = `<span class="spin"></span> Scan de ${esc(run.target)} en cours. Vous pouvez quitter cette page, le rapport sera dans l'historique.
+      <div class="progress">${Object.entries(run.progress||{}).map(([m,s])=>`<span class="${s}">${esc(MODULE_LABELS[m]||m)} : ${MODULE_STATE[s]}</span>`).join("")}</div><button class="ghost sm2" data-stop style="margin-top:10px" ${stopping?"disabled":""}>${stopping?"Arrêt en cours…":"Arrêter ce scan"}</button>`;
+    box.querySelector("[data-stop]").onclick=async(e)=>{ stopping=true; e.target.disabled=true; e.target.textContent="Arrêt en cours…"; await api(`/api/scans/${id}/stop`,{method:"POST"}).catch(()=>{}); };
+    await new Promise(ok=>setTimeout(ok,2000));
+  }
+}
+const profileChoices = (name, profiles, selected)=>`<fieldset class="choices"><legend>Profondeur</legend>${profiles.map(p=>`<label class="choice"><input type="radio" name="${name}" value="${esc(p.id)}" ${p.id===selected?"checked":""}><b>${esc(p.name)}</b><span>${esc(p.description)}</span></label>`).join("")}</fieldset>`;
+const moduleChips = (selected)=>{ const mods=S.config.modules||Object.keys(MODULE_LABELS);
+  return MODULE_GROUPS.map(([g,ids])=>`<div style="margin-top:12px"><div class="sm muted" style="margin-bottom:7px">${esc(g)}</div><div class="chips">
+    ${ids.filter(i=>mods.includes(i)).map(id=>`<span class="chip ${selected.includes(id)?"on":""}" data-mod="${id}" aria-pressed="${selected.includes(id)}"><span class="dotk"></span>${esc(MODULE_LABELS[id])}</span>`).join("")}</div></div>`).join(""); };
+function bindChips(root, onChange){ root.querySelectorAll(".chip[data-mod]").forEach(ch=>ch.onclick=()=>{ ch.setAttribute("aria-pressed", ch.classList.toggle("on")); onChange?.(); }); }
+const chosenModules = (root)=>[...root.querySelectorAll(".chip.on[data-mod]")].map(ch=>ch.dataset.mod);
+
+/* ===================== Modules à la carte (actif et profil) ===================== */
+const DOMAIN_ONLY = ["dns","crtsh","subdomains","typosquat"];
+const UNITS = [[1,"heures"],[24,"jours"],[168,"semaines"]];
+// state = { mods:Set, over:{} } est modifié sur place. base(clé) = valeur héritée quand rien n'est changé ici.
+function moduleTable(root, { data, state, base, ip=false, runs=null, notes={}, onChange=()=>{} }){
+  const byModule={}; for(const o of data.options) if(o.module&&!o.key.startsWith("every_")) (byModule[o.module]||=[]).push(o);
+  const value=(k)=>k in state.over?state.over[k]:base(k);
+  const set=(k,v)=>{ if(sameValue(v,base(k))) delete state.over[k]; else state.over[k]=v; onChange(); };
+  const level=(m)=>(data.levels[m]||[]).findIndex(l=>Object.entries(l.values).every(([k,v])=>sameValue(value(k),v)));
+  const open=new Set(), names=MODULE_GROUPS.flatMap(g=>g[1]).filter(m=>!(ip&&DOMAIN_ONLY.includes(m)));
+  const row=(m)=>{ const on=state.mods.has(m), lv=level(m), h=value("every_"+m), unit=[...UNITS].reverse().find(([n])=>h&&h%n===0)?.[0]||24, opts=byModule[m]||[], n=opts.filter(o=>o.key in state.over).length, name=esc(MODULE_LABELS[m]);
+    return `<div class="mod-head"><label class="switch"><input type="checkbox" data-on aria-label="${name}" ${on?"checked":""}><span class="slider"></span></label>
+      <div class="mod-name"><b>${name}</b>${notes[m]?`<div class="sm muted">${esc(notes[m])}</div>`:""}${runs?.[m]?`<div class="sm muted">Dernier passage : ${fmtDate(runs[m])}</div>`:""}</div>
+      ${data.levels[m]?`<select data-level aria-label="Niveau, ${name}">${lv<0?`<option value="-1" selected>Sur mesure</option>`:""}${data.levels[m].map((l,i)=>`<option value="${i}" ${i===lv?"selected":""}>${esc(l.name)}</option>`).join("")}</select>`:`<span></span>`}
+      <div class="delay"><input type="number" min="0" data-every aria-label="Délai entre deux passages, ${name}" placeholder="auto" value="${h?h/unit:""}"><select data-unit aria-label="Unité du délai, ${name}">${UNITS.map(([n,l])=>`<option value="${n}" ${n===unit?"selected":""}>${l}</option>`).join("")}</select></div>
+      ${opts.length?`<button type="button" class="ghost sm2" data-more aria-expanded="${open.has(m)}">Détails${n?` (${n})`:""}</button>`:`<span></span>`}</div>
+      ${open.has(m)?`<div class="mod-more">${opts.map(o=>{ const id=`mo_${o.key}`, dep=o.when&&!sameValue(value(o.when[0]),o.when[1]); return `<div class="opt ${dep?"hidden":""}"><div><label for="${id}">${esc(o.label)}</label>${o.help?`<div class="help">${esc(o.help)}</div>`:""}<button type="button" class="undo ${o.key in state.over?"":"hidden"}" data-undo="${o.key}">Remettre la valeur héritée</button></div>${fieldHTML(o,value(o.key),id)}</div>`; }).join("")}</div>`:""}`; };
+  root.innerHTML=`<p class="sm muted" style="margin:10px 0 14px">Délai vide : le module passe à chaque scan automatique. En jours ou en semaines, il passe à l'heure de la surveillance. En heures, il compte depuis le dernier passage, jour et nuit.</p><div class="mod-head mod-cols" aria-hidden="true"><span></span><span>Module</span><span>Niveau</span><span>Délai entre deux passages</span><span></span></div><div>${names.map(m=>`<div class="mod" data-m="${m}"></div>`).join("")}</div>`;
+  function draw(m, focus){
+    const el=root.querySelector(`[data-m="${m}"]`); el.innerHTML=row(m); el.classList.toggle("off",!state.mods.has(m));
+    el.querySelector("[data-on]").onchange=(e)=>{ state.mods[e.target.checked?"add":"delete"](m); el.classList.toggle("off",!e.target.checked); onChange(); };
+    const lv=el.querySelector("[data-level]"); if(lv) lv.onchange=()=>{ for(const [k,v] of Object.entries(data.levels[m][lv.value].values)) set(k,v); draw(m,"[data-level]"); };
+    const ev=el.querySelector("[data-every]"), un=el.querySelector("[data-unit]"); ev.oninput=un.onchange=()=>set("every_"+m,Number(ev.value||0)*Number(un.value));
+    const more=el.querySelector("[data-more]"); if(more) more.onclick=()=>{ open.has(m)?open.delete(m):open.add(m); draw(m,"[data-more]"); };
+    el.querySelectorAll("[data-undo]").forEach(b=>b.onclick=()=>{ delete state.over[b.dataset.undo]; onChange(); draw(m,"#mo_"+b.dataset.undo); });
+    if(open.has(m)) for(const o of byModule[m]){ const f=$("#mo_"+o.key); bindField(o,f,()=>{ set(o.key,readField(o,f)); el.querySelector(`[data-undo="${o.key}"]`).classList.toggle("hidden",!(o.key in state.over));
+      if(byModule[m].some(x=>x.when?.[0]===o.key)||o.type==="choice"||o.type==="bool") draw(m,"#mo_"+o.key);
+      else if(lv){ const i=level(m); if(i<0&&!lv.querySelector('[value="-1"]')) lv.insertAdjacentHTML("afterbegin",`<option value="-1">Sur mesure</option>`); lv.value=i; } }); }
+    if(focus) el.querySelector(focus)?.focus();
+  }
+  names.forEach(m=>draw(m));
+  // Réglages qui valent pour tout le scan, sans module.
+  const whole=data.options.filter(o=>o.profile&&!o.module), wid=(o)=>"mo_"+o.key;
+  function drawWhole(focus){
+    root.querySelector("[data-whole]").innerHTML=whole.map(o=>`<div class="opt ${o.when&&!sameValue(value(o.when[0]),o.when[1])?"hidden":""}"><div><label for="${wid(o)}">${esc(o.label)}</label>${o.help?`<div class="help">${esc(o.help)}</div>`:""}</div>${fieldHTML(o,value(o.key),wid(o))}</div>`).join("");
+    for(const o of whole){ const f=$("#"+wid(o)); bindField(o,f,()=>{ set(o.key,readField(o,f)); if(o.type==="bool") drawWhole("#"+wid(o)); }); }
+    if(focus) $(focus).focus();
+  }
+  root.insertAdjacentHTML("beforeend",`<details ${whole.some(o=>o.key in state.over)?"open":""} style="margin-top:14px"><summary>Rythme du scan entier</summary><div data-whole></div></details>`);
+  drawWhole();
+}
+
+// Réglages propres à un actif : ce qui n'est pas changé ici suit son profil, puis les réglages généraux.
+async function editAsset(box, detail, profiles){
+  const { asset, typosquatBy } = detail, data=S.settings=await api("/api/settings");
+  const byKey=Object.fromEntries(data.options.map(o=>[o.key,o]));
+  const profile=profiles.find(p=>p.id===asset.profile)||profiles.find(p=>p.id===byKey.default_profile.value)||profiles[0];
+  const start=()=>({ mods:new Set(asset.modules?asset.modules.split(","):profile.modules), over:{...asset.overrides} });
+  let state=start();
+  function draw(){
+    box.innerHTML=`<div id="amTable"></div><div class="savebar"><button class="btn" id="amSave">Enregistrer</button><button class="ghost" id="amReset">Suivre le profil « ${esc(profile.name)} »</button><button class="ghost" id="amClose">Fermer</button><div id="amMsg" class="msg"></div></div>`;
+    moduleTable($("#amTable"),{ data, state, base:(k)=>k in profile.overrides?profile.overrides[k]:byKey[k].value, ip:asset.type==="ip", runs:asset.moduleRuns,
+      notes:{ ...(byKey.enable_vulns.value?{}:{vulns:"Bloqué tant que la recherche de vulnérabilités n'est pas autorisée dans Administration, Réglages, Vulnérabilités."}), ...(typosquatBy?{typosquat:`Déjà fait par ${typosquatBy} pendant les scans automatiques.`}:{}) },
+      onChange:()=>{ $("#amMsg").textContent=""; } });
+    $("#amReset").onclick=()=>{ state={ mods:new Set(profile.modules), over:{} }; draw(); $("#amMsg").textContent="Enregistrez pour appliquer."; };
+    $("#amClose").onclick=()=>openAsset(asset.id);
+    $("#amSave").onclick=async()=>{ const m=$("#amMsg"), mods=[...state.mods]; if(!mods.length){ m.className="msg err"; m.textContent="Gardez au moins un module. Pour ne plus scanner cet actif, coupez sa surveillance."; return; }
+      const same=mods.length===profile.modules.length&&profile.modules.every(x=>state.mods.has(x));
+      try{ await api(`/api/assets/${asset.id}/settings`,{method:"PUT",body:{modules:same?null:mods,overrides:state.over}}); m.className="msg ok"; m.textContent="Enregistré. Appliqué au prochain passage."; }catch(e){ m.className="msg err"; m.textContent=e.message; } };
+  }
+  draw();
+}
+
+/* ===================== Vue : Analyser ===================== */
+VIEWS.scan = async function(c){
+  const { profiles } = await api("/api/profiles");
+  const first = profiles.find(p=>p.id==="standard")||profiles[0];
+  c.innerHTML = `<div class="card">
+      <div class="card-head"><h3>Analyser une cible</h3></div>
+      <div class="row"><div class="field"><label>Cible</label><input id="scanTarget" placeholder="exemple.fr, 192.0.2.10, https://app.exemple.fr" onkeydown="if(event.key==='Enter')runScan()"></div></div>
+      <div style="margin-top:14px">${profileChoices("scanProfile", profiles, first.id)}</div>
+      <details id="scanMods"><summary>Choisir les modules un par un</summary><div id="scanChips"></div></details>
+      <label class="check" style="margin-top:14px"><input type="checkbox" id="scanAuth"> Je confirme être autorisé à analyser cette cible.</label>
+      <button class="btn" id="runBtn" onclick="runScan()">Lancer l'analyse</button>
+      <div id="scanMsg" class="msg"></div>
+    </div>
+    <div id="scanResults"></div>`;
+  const show=(p)=>{ $("#scanChips").innerHTML=moduleChips(p.modules); bindChips($("#scanChips")); };
+  show(first);
+  c.querySelectorAll("[name=scanProfile]").forEach(i=>i.onchange=()=>show(profiles.find(p=>p.id===i.value)));
+  if(S.report) showReport($("#scanResults"), S.report);
+};
+async function runScan(){
+  const target=$("#scanTarget").value.trim(), authorized=$("#scanAuth").checked, msg=$("#scanMsg"), btn=$("#runBtn"), modules=chosenModules($("#scanChips"));
+  const fail=(t)=>{ msg.className="msg err"; msg.textContent=t; };
+  if(!target) return fail("Renseignez une cible.");
+  if(!authorized) return fail("Cochez la confirmation d'autorisation.");
+  if(!modules.length) return fail("Sélectionnez au moins un module.");
+  btn.disabled=true; msg.className="msg muted"; msg.textContent="Lancement…";
+  try{
+    const { id } = await api("/api/scan",{method:"POST",body:{target,authorized,modules,profile:$("[name=scanProfile]:checked").value}});
+    const run = await followScan(id, msg); if(!run) return;
+    S.report=run.report; msg.textContent=""; showReport($("#scanResults"), run.report);
+    $("#scanResults").scrollIntoView({block:"start"});
+  }catch(e){ fail(e.message); }
+  finally{ btn.disabled=false; }
+}
+// Les captures sont protégées : <img src> ne peut pas envoyer le jeton de session.
+async function loadShots(root){
+  for(const img of root.querySelectorAll("img[data-shot]")){
+    const res = await fetch("/screenshots/"+img.dataset.shot, { headers:{ Authorization:"Bearer "+S.token } });
+    if(res.ok) img.src = img.parentElement.href = URL.createObjectURL(await res.blob());
+  }
+}
+function showReport(container, report){
+  const ai = S.config.ai_enabled ? `<div class="card no-print"><div class="card-head"><h3>Analyse assistée par IA</h3><span class="pill">optionnel</span></div>
+    <div class="row"><div class="field"><input id="aiQ" placeholder="Question sur ce rapport (ex. priorités de remédiation)…"></div><button class="btn sm2" id="aiBtn">Interroger</button></div>
+    <div id="aiOut" class="ai-out" style="margin-top:12px"></div></div>` : "";
+  container.innerHTML = `<div class="card no-print"><div class="card-head"><h3>Rapport — ${esc(report.host||report.target)}</h3>
+      <div><button class="ghost sm2" onclick='window.print()'>Imprimer / PDF</button>
+      <button class="ghost sm2" id="expJson">JSON</button> <button class="ghost sm2" id="expCsv">CSV</button></div></div>
+      <div class="sm muted">Analyse du ${fmtDate(report.started_at)} · modules : ${(report.modules_requested||[]).map(m=>esc(MODULE_LABELS[m]||m)).join(", ")}</div>${report.stopped?`<div class="notice warn" style="margin-top:8px">${esc(report.stopped)}. Le rapport est partiel : seuls les modules terminés sont complets.</div>`:""}</div>`
+    + renderReport(report) + ai;
+  loadShots(container);
+  const mapEl = container.querySelector("#mapEl"); if(mapEl) setTimeout(()=>buildMap(mapEl, report), 30);
+  container.querySelector("#expJson").onclick=()=>exportJSON(report);
+  container.querySelector("#expCsv").onclick=()=>exportCSV(report);
+  const aiBtn=container.querySelector("#aiBtn");
+  if(aiBtn) aiBtn.onclick=async()=>{ const q=container.querySelector("#aiQ").value.trim(); const out=container.querySelector("#aiOut");
+    aiBtn.disabled=true; out.innerHTML=`<span class="spin"></span> Analyse…`;
+    try{ const r=await api("/api/ai/assist",{method:"POST",body:{report,question:q}}); out.textContent=r.text; }
+    catch(e){ out.innerHTML=`<span class="err">${esc(e.message)}</span>`; } finally{ aiBtn.disabled=false; } };
+}
+
+const FREQ = { daily:"chaque jour", weekly:"chaque semaine", monthly:"chaque mois" };
+const schedText = (s)=>s.enabled?`Scan automatique ${FREQ[s.frequency]} à ${s.time}`:"Scans automatiques désactivés";
+
+/* ===================== Mise en route (aucun actif) ===================== */
+async function renderSetup(c){
+  const { profiles } = await api("/api/profiles");
+  const depth = profiles.filter(p=>p.id!=="surveillance"); const list = depth.length?depth:profiles;
+  c.innerHTML = `<div class="card" style="max-width:820px"><div class="card-head"><h3>Mise en route</h3></div>
+    <p style="margin-bottom:16px;max-width:70ch">Indiquez ce que vous exposez sur Internet. Quintus en fait un premier relevé, puis vous signale ce qui change. Tout reste modifiable ensuite.</p>
+    <label for="wT">Vos domaines et adresses IP, un par ligne</label><textarea id="wT" rows="4" placeholder="exemple.fr&#10;192.0.2.10"></textarea>
+    <label class="check"><input type="checkbox" id="wScope" checked> Interdire tout scan en dehors de cette liste (sous-domaines compris)</label>
+    ${profileChoices("wProfile", list, (list.find(p=>p.id==="standard")||list[0]).id)}
+    <label class="check"><input type="checkbox" id="wVulns"> Autoriser la recherche de vulnérabilités (requêtes intrusives, utilisée par le profil Approfondi)</label>
+    <div class="row"><div class="field"><label for="wFreq">Scan automatique</label><select id="wFreq"><option value="daily">Chaque jour</option><option value="weekly">Chaque semaine</option><option value="monthly">Chaque mois</option><option value="">Jamais</option></select></div>
+      <div class="field"><label for="wTime">Heure</label><input id="wTime" type="time" value="08:00"></div></div>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="wAuth"> Je suis autorisé à analyser ces cibles.</label>
+    <button class="btn" id="wGo">Enregistrer et lancer le premier scan</button><div id="wMsg" class="msg"></div></div>`;
+  $("#wGo").onclick=async()=>{ const msg=$("#wMsg"), btn=$("#wGo"); const fail=(t)=>{ msg.className="msg err"; msg.textContent=t; btn.disabled=false; };
+    const targets=$("#wT").value.split(/[\n,]/).map(x=>x.trim()).filter(Boolean);
+    if(!targets.length) return fail("Indiquez au moins un domaine ou une adresse IP.");
+    if(!$("#wAuth").checked) return fail("Confirmez que vous êtes autorisé à analyser ces cibles.");
+    btn.disabled=true; msg.className="msg muted"; msg.textContent="Enregistrement…";
+    const freq=$("#wFreq").value, profile=$("[name=wProfile]:checked").value;
+    const values={ enable_vulns:$("#wVulns").checked, monitor_enabled:!!freq, monitor_time:$("#wTime").value, default_profile:profile };
+    if(freq) values.monitor_frequency=freq;
+    if($("#wScope").checked) values.scope=targets.map(t=>/^https?:/i.test(t)?t.replace(/^https?:\/\/([^/:]+).*$/i,"$1"):t);
+    try{
+      await api("/api/settings",{method:"PUT",body:{values}});
+      const { added, refused } = await api("/api/assets",{method:"POST",body:{targets}});
+      for(const a of added) await api(`/api/assets/${a.id}/scan`,{method:"POST",body:{}});
+      if(refused.length) alert("Non ajoutés :\n"+refused.map(x=>`${x.target} : ${x.error}`).join("\n"));
+      if(added.length===1) openAsset(added[0].id); else showView("assets");
+    }catch(e){ fail(e.errors?Object.values(e.errors).join(" "):e.message); } };
+}
+
+/* ===================== Vue : Tableau de bord ===================== */
+VIEWS.dashboard = async function(c){
+  const [assets, recap] = await Promise.all([ api("/api/assets"), api("/api/monitoring/recap?hours=24") ]);
+  if(!assets.length && isAdmin()) return renderSetup(c);
+  const monitored = assets.filter(a=>a.monitored);
+  const atRisk = assets.filter(a=>["élevé","critique"].includes(a.riskLevel)).length;
+  const sched = recap.schedule;
+  const schedTxt = schedText(sched);
+  c.innerHTML = `
+    <div class="grid">
+      <div class="stat"><div class="n">${assets.length}</div><div class="l">Actifs</div></div>
+      <div class="stat"><div class="n">${monitored.length}</div><div class="l">Surveillés</div></div>
+      <div class="stat"><div class="n" style="color:${atRisk?"var(--high)":"var(--text)"}">${atRisk}</div><div class="l">À risque élevé+</div></div>
+      <div class="stat"><div class="n" style="color:${recap.total_changes?"var(--accent)":"var(--text)"}">${recap.total_changes}</div><div class="l">Changements (24 h)</div></div>
+    </div>
+    <div class="notice ${sched.enabled?"":"warn"}">${schedTxt}${recap.running?` · <span class="spin"></span> scan en cours`:""}${isAdmin()&&sched.enabled?` — <a href="#" id="runNow">lancer maintenant</a>`:""}</div>
+    <div class="card"><div class="card-head"><h3>Actifs surveillés</h3><button class="ghost sm2" id="goAssets">Gérer les actifs</button></div>
+      ${monitored.length?`<table><thead><tr><th>Cible</th><th>Risque</th><th>Score</th><th>Dernier scan</th></tr></thead><tbody>
+        ${monitored.map(a=>`<tr class="click" data-id="${a.id}"><td class="mono">${esc(a.target)}${a.label?` <span class="muted sm">(${esc(a.label)})</span>`:""}</td><td>${riskBadge(a.riskLevel)}</td><td class="mono">${a.riskScore}</td><td class="sm muted">${a.lastScanAt?since(a.lastScanAt):"jamais"}</td></tr>`).join("")}</tbody></table>`
+        :`<p class="muted sm">Aucun actif surveillé. Ajoutez-en dans l'onglet « Actifs ».</p>`}</div>
+    <div class="card"><div class="card-head"><h3>Changements récents (24 h)</h3></div>
+      ${recap.changes.length?recap.changes.slice(0,40).map(ch=>`<div class="change ${ch.seen?"":"new"}">${sevBadge(ch.severity)}<div style="flex:1"><div class="t">${esc(ch.title)} <span class="muted sm">— ${esc(ch.asset?.target||"")}</span></div>${ch.detail?`<div class="d">${esc(ch.detail)}</div>`:""}<div class="d">${since(ch.createdAt)}</div></div></div>`).join("")
+        :`<p class="muted sm">Aucun changement détecté sur les dernières 24 heures.</p>`}</div>`;
+  $("#goAssets").onclick=()=>showView("assets");
+  c.querySelectorAll("tr.click").forEach(tr=>tr.onclick=()=>openAsset(tr.dataset.id));
+  const rn=$("#runNow"); if(rn) rn.onclick=async(e)=>{ e.preventDefault(); rn.textContent="lancement…"; try{ await api("/api/monitoring/run",{method:"POST"}); rn.textContent="lancé ✓"; }catch(err){ rn.textContent=err.message; } };
+};
+/* ===================== Vue : Actifs + carto récap ===================== */
+function openAsset(id){ S.openAssetId=id; S.view="assets"; showView("assets"); }
+
+VIEWS.assets = async function(c){
+  if(S.openAssetId){ const id=S.openAssetId; S.openAssetId=null; return renderAssetDetail(c, id); }
+  const assets = await api("/api/assets"); const { profiles } = await api("/api/profiles");
+  c.innerHTML = `<div class="card"><div class="card-head"><h3>Ajouter des actifs</h3></div>
+      <label for="aTarget">Domaines, adresses IP ou URL, un par ligne</label><textarea id="aTarget" rows="3" placeholder="exemple.fr&#10;192.0.2.10"></textarea>
+      <div class="row">        <div class="field"><label>Libellé (optionnel)</label><input id="aLabel" placeholder="Site vitrine"></div>
+        <div class="field"><label>Tags (optionnel)</label><input id="aTags" placeholder="prod, externe"></div>
+        <div class="field"><label>Profil</label><select id="aProfile">${profileOptions(profiles)}</select></div><div class="field"><label>Fréquence</label><select id="aFreq">${freqOptions()}</select></div></div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="aMon" checked> Scanner automatiquement</label>
+      <button class="btn" id="addAsset">Ajouter</button><div id="aMsg" class="msg"></div></div>
+    <div class="card"><div class="card-head"><h3>Actifs (${assets.length})</h3></div>
+      ${assets.length?`<table><thead><tr><th>Cible</th><th>Risque</th><th>Score</th><th>Dernier scan</th><th>Surveillé</th><th></th></tr></thead><tbody>
+        ${assets.map(a=>`<tr class="click" data-open="${a.id}"><td class="mono">${esc(a.target)}${a.label?` <span class="muted sm">(${esc(a.label)})</span>`:""}</td>
+          <td>${riskBadge(a.riskLevel)}</td><td class="mono">${a.riskScore}</td><td class="sm muted">${a.lastScanAt?since(a.lastScanAt):"jamais"}</td>
+          <td><label class="switch"><input type="checkbox" data-mon="${a.id}" ${a.monitored?"checked":""}><span class="slider"></span></label></td>
+          <td style="text-align:right">${isAdmin()?`<button class="del" data-del="${a.id}" title="Supprimer">✕</button>`:""}</td></tr>`).join("")}</tbody></table>`
+        :`<p class="muted sm">Aucun actif enregistré.</p>`}</div>`;
+  $("#addAsset").onclick=async()=>{ const targets=$("#aTarget").value.split(/[\n,]/).map(x=>x.trim()).filter(Boolean); const msg=$("#aMsg");
+    if(!targets.length){ msg.className="msg err"; msg.textContent="Indiquez au moins une cible."; return; }
+    try{ const r=await api("/api/assets",{method:"POST",body:{targets,label:$("#aLabel").value.trim(),tags:$("#aTags").value.trim(),monitored:$("#aMon").checked,profile:$("#aProfile").value,frequency:$("#aFreq").value}});
+      await showView("assets"); if(r.refused.length){ $("#aMsg").className="msg err"; $("#aMsg").textContent=`${r.added.length} ajouté(s). Refusés : `+r.refused.map(x=>`${x.target} (${x.error})`).join(", "); } }
+    catch(e){ msg.className="msg err"; msg.textContent=e.message; } };
+  c.querySelectorAll("[data-open]").forEach(t=>t.onclick=(e)=>{ if(!e.target.closest("button,label,input")) openAsset(t.dataset.open); });
+  c.querySelectorAll("[data-mon]").forEach(t=>t.onchange=()=>api(`/api/assets/${t.dataset.mon}`,{method:"PATCH",body:{monitored:t.checked}}).catch(()=>{}));
+  c.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ if(!confirm("Supprimer cet actif et son historique ?"))return; await api(`/api/assets/${b.dataset.del}`,{method:"DELETE"}); showView("assets"); });
+};
+
+const profileOptions=(profiles,sel)=>`<option value="">Profil par défaut</option>`+profiles.map(p=>`<option value="${esc(p.id)}" ${p.id===sel?"selected":""}>${esc(p.name)}</option>`).join("");
+const freqOptions=(sel)=>`<option value="">Réglage général</option>`+Object.entries(FREQ).map(([k,l])=>`<option value="${k}" ${k===sel?"selected":""}>${l[0].toUpperCase()+l.slice(1)}</option>`).join("");
+
+function renderDiff(d){
+  const fmt=(x)=>x&&new Date(x).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"});
+  const head=`<div class="row sm muted" style="justify-content:space-between;margin-bottom:8px">
+    <span>A : ${fmt(d.a.startedAt)} (risque ${d.a.riskScore})</span><span>B : ${fmt(d.b.startedAt)} (risque ${d.b.riskScore})</span></div>
+    <div class="sm" style="margin-bottom:10px"><span style="color:var(--ok)">+${d.diff.totalAdded} apparu(s)</span> · <span style="color:var(--crit)">−${d.diff.totalRemoved} disparu(s)</span></div>`;
+  const cats=d.diff.categories.filter(c=>c.changed>0);
+  if(!cats.length) return head+'<p class="muted sm">Aucune différence entre ces deux scans.</p>';
+  const body=cats.map(c=>{
+    const rows=[
+      ...c.added.map(x=>`<div style="color:var(--ok)">+ ${esc(x)}</div>`),
+      ...c.removed.map(x=>`<div style="color:var(--crit)">− ${esc(x)}</div>`),
+    ].join("");
+    return `<div class="card" style="margin-bottom:10px"><div class="card-head"><h3 style="font-size:14px">${esc(c.label)}</h3><span class="pill">+${c.added.length} / −${c.removed.length}</span></div>
+      <div class="mono sm" style="line-height:1.7">${rows}</div></div>`;
+  }).join("");
+  return head+body;
+}
+
+async function renderAssetDetail(c, id){
+  c.innerHTML=`<div class="card muted">Chargement de l'actif…</div>`;
+  const [detail, { profiles }, all] = await Promise.all([api(`/api/assets/${id}`), api("/api/profiles"), api("/api/assets")]);
+  const { asset, report, findings, changes, history, modules } = detail, own=Object.keys(asset.overrides||{}).length;
+  const sum = report ? summarize(report) : null;
+  const known = new Set(all.map(a=>a.target));
+  const untracked = (okd(report?.modules?.subdomains)||[]).filter(s=>s.ip&&!known.has(s.name));
+  const stat = (n,l,col)=>`<div class="stat"><div class="n"${col?` style="color:${col}"`:""}>${n}</div><div class="l">${l}</div></div>`;
+  c.innerHTML = `
+    <div class="card"><div class="card-head">
+      <div><h3 style="font-weight:700;font-size:18px">${esc(asset.target)}</h3>${asset.label?`<div class="sm muted">${esc(asset.label)}</div>`:""}</div>
+      <div class="no-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="ghost sm2" id="back">← Retour</button>
+        <label class="switch" title="Surveillé"><input type="checkbox" id="detMon" ${asset.monitored?"checked":""}><span class="slider"></span></label>
+        <button class="btn sm2" id="rescan">Scanner maintenant</button></div></div>
+      <div class="riskbar"><div class="riskscore" style="color:${riskColor(asset.riskLevel)}">${asset.riskScore}</div>
+        <div>${riskBadge(asset.riskLevel)}<div class="sm muted" style="margin-top:5px">Dernier scan : ${asset.lastScanAt?fmtDate(asset.lastScanAt):"jamais"}</div></div>
+        <div class="track"><i style="width:${asset.riskScore}%;background:${riskColor(asset.riskLevel)}"></i></div></div>
+      <div class="row no-print" style="margin-top:14px"><div class="field"><label>Profil de scan</label><select id="detProfile">${profileOptions(profiles,asset.profile)}</select></div><div class="field"><label>Fréquence</label><select id="detFreq">${freqOptions(asset.frequency)}</select></div></div>
+      <div id="rescanMsg" class="msg"></div></div>
+    <div class="card no-print"><div class="card-head"><div><h3>Modules, niveaux et délais</h3><div class="sm muted">${modules.length} modules actifs. ${asset.modules||own?`Réglages propres à cet actif${own?` : ${own} valeur${own>1?"s":""}`:""}.`:"Suit son profil."}</div></div>${isAdmin()?`<button class="ghost sm2" id="amOpen">Régler</button>`:""}</div><div id="amBox"></div></div>
+    ${sum?`<div class="grid">${stat(sum.ips,"IP")}${stat(sum.ports,"Ports")}${stat(sum.subs,"Sous-domaines")}${stat(sum.techs,"Technos")}${stat(sum.vulns,"Vulns",sum.vulns?"var(--high)":null)}${stat(sum.exploits,"Exploits",sum.exploits?"var(--crit)":null)}${stat(sum.typosquat,"Sosies",sum.typosquatFresh?"var(--high)":null)}</div>`:""}
+    ${report?`<div class="card"><div class="card-head"><h3>Constats</h3><span class="pill">${findings.filter(f=>!f.ignored).length}</span></div><div id="detFindings"></div></div>`:""}
+    ${untracked.length?`<div class="card no-print"><div class="card-head"><h3>Sous-domaines trouvés, pas encore suivis</h3><button class="ghost sm2" id="addSubs">Suivre la sélection</button></div>
+      <div class="chips">${untracked.slice(0,100).map(s=>`<span class="chip" data-sub="${esc(s.name)}" aria-pressed="false"><span class="dotk"></span>${esc(s.name)}</span>`).join("")}</div>
+      ${untracked.length>100?`<p class="sm muted" style="margin-top:8px">${untracked.length} noms, 100 affichés.</p>`:""}<div id="subMsg" class="msg"></div></div>`:""}
+    <div class="card"><div class="card-head"><h3>Changements récents</h3><span class="pill">${changes.length}</span></div>
+      ${changes.length?changes.slice(0,50).map(ch=>`<div class="change ${ch.seen?"":"new"}">${sevBadge(ch.severity)}<div style="flex:1"><div class="t">${esc(ch.title)}</div>${ch.detail?`<div class="d">${esc(ch.detail)}</div>`:""}<div class="d">${fmtDate(ch.createdAt)}</div></div></div>`).join("")
+      :`<p class="muted sm">Aucun changement enregistré (il faut au moins deux scans).</p>`}</div>
+    <div class="card"><div class="card-head"><h3>Historique des scans</h3><span class="pill">${history.length}</span></div>
+      ${history.length?`<table><thead><tr><th>Date</th><th>Déclencheur</th><th>Statut</th><th>Risque</th></tr></thead><tbody>
+        ${history.map(h=>`<tr class="click" data-run="${h.id}"><td class="sm">${fmtDate(h.startedAt)}</td><td class="sm">${h.trigger==="scheduled"?"planifié":"manuel"}</td><td>${h.status==="done"?"✓":h.status==="error"?`<span class="err">erreur</span>`:"…"}</td><td class="mono">${h.riskScore??"—"}</td></tr>`).join("")}</tbody></table>
+        <p class="sm muted" style="margin-top:8px">Cliquez une ligne pour afficher le rapport correspondant.</p>`:`<p class="muted sm">Aucun scan.</p>`}</div>
+    ${history.filter(h=>h.status==="done").length>=2?`<div class="card"><div class="card-head"><h3>Comparer deux scans</h3></div>
+      <div class="row" style="gap:10px;align-items:end;flex-wrap:wrap">
+        <div class="field"><label>Scan A (ancien)</label><select id="diffA">${history.filter(h=>h.status==="done").map(h=>`<option value="${h.id}">${fmtDate(h.startedAt)}</option>`).join("")}</select></div>
+        <div class="field"><label>Scan B (récent)</label><select id="diffB">${history.filter(h=>h.status==="done").map(h=>`<option value="${h.id}">${fmtDate(h.startedAt)}</option>`).join("")}</select></div>
+        <button class="btn" id="diffGo">Comparer</button></div>
+      <div id="diffOut" style="margin-top:12px"></div></div>`:""}
+    <div id="assetReport"></div>`;
+  $("#back").onclick=()=>showView("assets");
+  if($("#amOpen")) $("#amOpen").onclick=async()=>{ $("#amOpen").classList.add("hidden"); try{ await editAsset($("#amBox"),detail,profiles); }catch(e){ $("#amBox").innerHTML=`<p class="err sm">${esc(e.message)}</p>`; } };
+  $("#detMon").onchange=()=>api(`/api/assets/${id}`,{method:"PATCH",body:{monitored:$("#detMon").checked}}).catch(()=>{});
+  $("#detProfile").onchange=$("#detFreq").onchange=(e)=>api(`/api/assets/${id}`,{method:"PATCH",body:{profile:$("#detProfile").value,frequency:$("#detFreq").value}}).then(()=>{ if(e.target.id==="detProfile") return openAsset(id); $("#rescanMsg").className="msg ok"; $("#rescanMsg").textContent="Enregistré."; }).catch(e=>{ $("#rescanMsg").className="msg err"; $("#rescanMsg").textContent=e.message; });
+  if(report) renderFindings($("#detFindings"), findings.map(f=>({...f,assetId:id,target:asset.target})), ()=>openAsset(id), false);
+  c.querySelectorAll("[data-sub]").forEach(ch=>ch.onclick=()=>ch.setAttribute("aria-pressed", ch.classList.toggle("on")));
+  if($("#addSubs")) $("#addSubs").onclick=async()=>{ const targets=[...c.querySelectorAll("[data-sub].on")].map(x=>x.dataset.sub), msg=$("#subMsg");
+    if(!targets.length){ msg.className="msg err"; msg.textContent="Sélectionnez au moins un nom."; return; }
+    try{ await api("/api/assets",{method:"POST",body:{targets,label:`Trouvé depuis ${asset.target}`,profile:asset.profile||"",frequency:asset.frequency||""}}); openAsset(id); }catch(e){ msg.className="msg err"; msg.textContent=e.message; } };
+  const follow=async(runId)=>{ const b=$("#rescan"), msg=$("#rescanMsg"); b.disabled=true;
+    try{ if(await followScan(runId,msg)) openAsset(id); }catch(e){ msg.className="msg err"; msg.textContent=e.message; b.disabled=false; } };
+  if(history[0]?.status==="running") follow(history[0].id);
+  const doneH=history.filter(h=>h.status==="done");
+  if(doneH.length>=2){ $("#diffB").value=doneH[0].id; $("#diffA").value=doneH[1].id;
+    $("#diffGo").onclick=async()=>{ const a=$("#diffA").value,b=$("#diffB").value; const out=$("#diffOut");
+      if(a===b){ out.innerHTML='<p class="muted sm">Choisissez deux scans différents.</p>'; return; }
+      out.innerHTML='<span class="spin"></span> Comparaison…';
+      try{ const d=await api(`/api/scans/${a}/diff/${b}`); out.innerHTML=renderDiff(d); }catch(e){ out.innerHTML=`<p class="err sm">${e.message}</p>`; } };
+  }
+  $("#rescan").onclick=async()=>{ const msg=$("#rescanMsg"); try{ follow((await api(`/api/assets/${id}/scan`,{method:"POST",body:{}})).id); }catch(e){ msg.className="msg err"; msg.textContent=e.message; } };
+  c.querySelectorAll("[data-run]").forEach(tr=>tr.onclick=async()=>{ const rep=await api(`/api/scans/${tr.dataset.run}`); if(rep.report){ showReport($("#assetReport"), rep.report); $("#assetReport").scrollIntoView({behavior:"smooth"}); } });
+  if(report) showReport($("#assetReport"), report);
+}
+
+/* ===================== Vue : Constats ===================== */
+const KINDS = { vuln:"Vulnérabilités", exploit:"Exploits et CVE", port:"Ports", web:"Web", tls:"Certificats et TLS", mail:"E-mail", reputation:"Réputation", typosquat:"Domaines sosies" };
+const SEV_ORDER = ["critical","high","medium","low","info"];
+function renderFindings(box, list, reload, showTarget=true){
+  const rank=(f)=>{ const i=SEV_ORDER.indexOf(f.severity); return i<0?9:i; };
+  const sorted=[...list].sort((a,b)=>a.ignored-b.ignored||rank(a)-rank(b)||a.target.localeCompare(b.target)), shown=sorted.slice(0,300);
+  box.innerHTML = shown.length?shown.map((f,i)=>`<div class="finding">${sevBadge(f.severity)}<div><b>${esc(f.title)}</b>${showTarget?` <button class="ghost sm2 mono" data-goto="${i}">${esc(f.target)}</button>`:""}
+      ${f.detail?`<div class="d">${esc(f.detail)}</div>`:""}<div class="sm" style="margin-top:4px">${esc(f.advice)}</div>${f.ignored?`<div class="d">Ignoré${f.actor?` par ${esc(f.actor)}`:""}${f.reason?` : ${esc(f.reason)}`:""}</div>`:""}</div>
+      <button class="ghost sm2 no-print" data-ign="${i}">${f.ignored?"Remettre":"Ignorer"}</button></div>`).join("")+(sorted.length>300?`<p class="sm muted">${sorted.length} constats, 300 affichés. Utilisez les filtres ou l'export.</p>`:"")
+    :`<p class="muted sm">Aucun constat.</p>`;
+  box.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>openAsset(shown[b.dataset.goto].assetId));
+  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=async()=>{ const f=shown[b.dataset.ign]; let reason="";
+    if(!f.ignored){ reason=prompt("Pourquoi ignorer ce constat ? Il sort du score et des alertes de cet actif.","Faux positif"); if(!reason?.trim()) return; }
+    try{ await api("/api/findings/ignore",{method:"POST",body:{assetId:f.assetId,key:f.key,reason}}); reload(); }catch(e){ alert(e.message); } });
+}
+VIEWS.findings = async function(c){
+  const all = await api("/api/findings"); const F = S.findFilter ||= { sev:"", kind:"", q:"", ignored:false };
+  c.innerHTML = `<div class="card"><div class="card-head"><h3>Constats</h3><button class="ghost sm2" id="fCsv">Exporter en CSV</button></div>
+      <div class="row"><div class="field"><label>Rechercher</label><input id="fQ" value="${esc(F.q)}" placeholder="actif, CVE, port…"></div>
+        <div class="field"><label>Gravité</label><select id="fSev"><option value="">Toutes</option>${SEV_ORDER.map(s=>`<option value="${s}" ${F.sev===s?"selected":""}>${SEV_NAMES[s]}</option>`).join("")}</select></div>
+        <div class="field"><label>Type</label><select id="fKind"><option value="">Tous</option>${Object.entries(KINDS).map(([k,l])=>`<option value="${k}" ${F.kind===k?"selected":""}>${l}</option>`).join("")}</select></div></div>
+      <label class="check" style="margin:14px 0 0"><input type="checkbox" id="fIgn" ${F.ignored?"checked":""}> Afficher aussi les constats ignorés</label></div>
+    <div class="card"><p class="sm muted" id="fCount" role="status"></p><div id="fList"></div></div>`;
+  let list=[];
+  const draw=()=>{ Object.assign(F,{q:$("#fQ").value,sev:$("#fSev").value,kind:$("#fKind").value,ignored:$("#fIgn").checked}); const q=F.q.trim().toLowerCase();
+    list=all.filter(f=>(F.ignored||!f.ignored)&&(!F.sev||f.severity===F.sev)&&(!F.kind||f.kind===F.kind)&&(!q||`${f.target} ${f.title} ${f.detail||""}`.toLowerCase().includes(q)));
+    $("#fCount").textContent=`${list.length} constat(s) sur ${new Set(list.map(f=>f.assetId)).size} actif(s)`; renderFindings($("#fList"),list,()=>showView("findings")); };
+  $("#fQ").oninput=$("#fSev").onchange=$("#fKind").onchange=$("#fIgn").onchange=draw; draw();
+  $("#fCsv").onclick=()=>downloadCSV("quintus-constats.csv",[["actif","gravité","type","constat","détail","conseil","ignoré"],...list.map(f=>[f.target,SEV_NAMES[f.severity]||f.severity,KINDS[f.kind],f.title,f.detail||"",f.advice,f.ignored?(f.reason||"oui"):""])]);
+};
+
+/* ===================== Vue : Surveillance ===================== */
+VIEWS.monitoring = async function(c){
+  const hours = S.recapHours||24;
+  const recap = await api(`/api/monitoring/recap?hours=${hours}`);
+  const sched = recap.schedule;
+  const sevOrder=["critical","high","medium","low","info"];
+  c.innerHTML = `
+    <div class="card"><div class="card-head"><h3>Surveillance de la surface</h3>
+      <div class="no-print"><select id="hSel" class="inline" style="margin:0">
+        <option value="24" ${hours==24?"selected":""}>24 heures</option><option value="168" ${hours==168?"selected":""}>7 jours</option><option value="720" ${hours==720?"selected":""}>30 jours</option></select></div></div>
+      <div class="notice ${sched.enabled?"":"warn"}">${schedText(sched)}, ${recap.monitored_count} actif(s) suivi(s).${recap.running?` <span class="spin"></span> exécution en cours.`:""}</div>
+      <div class="chips" style="margin-top:14px">${sevOrder.map(s=>`<span class="chip"><span class="dotk" style="background:${SEV_COLOR[s]}"></span>${SEV_NAMES[s]} : <b>&nbsp;${recap.by_severity[s]||0}</b></span>`).join("")}</div>
+      ${isAdmin()&&sched.enabled?`<div style="margin-top:14px"><button class="btn sm2" id="runAll" ${recap.running?"disabled":""}>Lancer un scan de surveillance maintenant</button> <span id="runMsg" class="sm muted"></span></div>`:""}</div>
+    <div class="card"><div class="card-head"><h3>Modifications mises en avant</h3>${recap.changes.length?`<button class="ghost sm2" id="seenAll">Tout marquer comme vu</button>`:""}</div>
+      ${recap.changes.length?recap.changes.map(ch=>`<div class="change ${ch.seen?"":"new"}">${sevBadge(ch.severity)}<div style="flex:1"><div class="t">${esc(ch.title)} <span class="muted sm">— ${esc(ch.asset?.target||"")}</span></div>${ch.detail?`<div class="d">${esc(ch.detail)}</div>`:""}<div class="d">${fmtDate(ch.createdAt)}</div></div></div>`).join("")
+        :`<p class="muted sm">Aucune modification sur la période. Tout est stable.</p>`}</div>`;
+  $("#hSel").onchange=e=>{ S.recapHours=parseInt(e.target.value,10); showView("monitoring"); };
+  const rA=$("#runAll"); if(rA) rA.onclick=async()=>{ rA.disabled=true; $("#runMsg").textContent="lancement…"; try{ await api("/api/monitoring/run",{method:"POST"}); $("#runMsg").textContent="scan lancé en arrière-plan ✓"; }catch(e){ $("#runMsg").textContent=e.message; rA.disabled=false; } };
+  const sA=$("#seenAll"); if(sA) sA.onclick=async()=>{ const ids=recap.changes.filter(x=>!x.seen).map(x=>x.id); await api("/api/monitoring/changes/seen",{method:"POST",body:{ids}}); showView("monitoring"); };
+};
+
+/* ===================== Vue : Dorking ===================== */
+VIEWS.dorking = async function(c){
+  c.innerHTML = `<div class="card"><div class="card-head"><h3>Google dorking</h3><span class="pill">liens uniquement</span></div>
+      <div class="notice">Saisissez un domaine, une IP ou un mot-clé. Quintus génère une sélection de requêtes parmi les plus utilisées (type GHDB). Chaque requête ouvre une recherche Google dans un nouvel onglet — aucune exécution automatique.</div>
+      <div class="row" style="margin-top:14px"><div class="field"><input id="dTarget" placeholder="exemple.fr / 192.0.2.10 / « nom entreprise »" onkeydown="if(event.key==='Enter')genDorks()"></div><button class="btn" id="dBtn" onclick="genDorks()">Générer</button></div>
+      <div id="dOut"></div></div>`;
+  if(S.dorks) renderDorks(S.dorks);
+};
+async function genDorks(){
+  const target=$("#dTarget").value.trim(); if(!target) return;
+  const out=$("#dOut"); out.innerHTML=`<p class="muted sm" style="margin-top:12px"><span class="spin"></span> Génération…</p>`;
+  try{ const r=await api(`/api/dorks?target=${encodeURIComponent(target)}`); S.dorks=r; renderDorks(r); }
+  catch(e){ out.innerHTML=`<p class="err sm">${esc(e.message)}</p>`; }
+}
+function renderDorks(r){
+  $("#dOut").innerHTML = `<div class="sm muted" style="margin:14px 0 4px">${r.count} requêtes pour <b class="mono">${esc(r.target)}</b> (${esc(r.type)})</div>`
+    + r.categories.map(cat=>`<div class="dork-cat"><h4>${esc(cat.name)}</h4>
+      ${cat.dorks.map(d=>`<div class="dork"><div><div class="sm">${esc(d.label)}</div><div class="q">${esc(d.query)}</div></div>
+        <a class="ghost sm2" href="${safeUrl(d.url)}" target="_blank" rel="noopener">Ouvrir ↗</a></div>`).join("")}</div>`).join("");
+}
+/* ===================== Vue : Administration ===================== */
+VIEWS.admin = async function(c){
+  if(!isAdmin()){ c.innerHTML=`<div class="card err">Accès réservé aux administrateurs.</div>`; return; }
+  const sub = S.adminTab||"settings";
+  const tabs=[["settings","Réglages"],["profiles","Profils"],["diagnostic","Diagnostic"],["users","Utilisateurs"],["ai","IA"],["audit","Journal"]];
+  c.innerHTML = `<div class="seg no-print">${tabs.map(([id,l])=>`<button class="${sub===id?"on":""}" data-atab="${id}">${esc(l)}</button>`).join("")}</div><div id="adminBody"><div class="card muted">Chargement…</div></div>`;
+  c.querySelectorAll("[data-atab]").forEach(b=>b.onclick=()=>{ S.adminTab=b.dataset.atab; showView("admin"); });
+  await ADMIN[sub]($("#adminBody"));
+};
+const ADMIN = {};
+
+// Les champs sont dessinés d'après la description envoyée par le serveur (backend/src/options.js).
+const sameValue = (a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function fieldHTML(o, v, id){
+  const ph=o.placeholder?`placeholder="${esc(o.placeholder).replace(/\n/g,"&#10;")}"`:"";
+  if(o.type==="bool") return `<label class="switch"><input type="checkbox" id="${id}" aria-label="${esc(o.label)}" ${v?"checked":""}><span class="slider"></span></label>`;
+  if(o.type==="list"&&o.choices) return `<div id="${id}" class="chips">${o.choices.map(([k,l])=>`<span class="chip ${v.includes(k)?"on":""}" data-val="${k}" aria-pressed="${v.includes(k)}"><span class="dotk"></span>${esc(l)}</span>`).join("")}</div>`;
+  if(o.type==="list") return `<textarea id="${id}" class="mono" rows="${Math.min(8,Math.max(3,v.length+1))}" ${ph}>${esc(v.join("\n"))}</textarea>`;
+  const choices=o.input==="profile"?S.settings.profiles.map(p=>[p.id,p.name]):o.choices;
+  if(choices) return `<select id="${id}">${choices.map(([k,l])=>`<option value="${esc(k)}" ${k===v?"selected":""}>${esc(l)}</option>`).join("")}</select>`;
+  if(o.type==="int") return `<input id="${id}" type="number" min="${o.min}" max="${o.max}" value="${v}">`;
+  if(o.type==="secret") return `<input id="${id}" type="password" autocomplete="new-password" placeholder="${o.set?"valeur enregistrée, vide pour la garder":"vide"}">`;
+  return `<input id="${id}" type="${o.input||"text"}" value="${esc(v)}" ${ph}>`;
+}
+function readField(o, el){
+  if(o.type==="bool") return el.checked;
+  if(o.type==="int") return el.value.trim()===""?"":Number(el.value);
+  if(o.type==="list") return o.choices?[...el.querySelectorAll(".chip.on")].map(c=>c.dataset.val):el.value.split("\n").map(x=>x.trim()).filter(Boolean);
+  return el.value;
+}
+function bindField(o, el, onChange){
+  if(o.type==="list"&&o.choices) el.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{ ch.setAttribute("aria-pressed", ch.classList.toggle("on")); onChange(); });
+  else el.addEventListener(o.type==="bool"||el.tagName==="SELECT"?"change":"input", onChange);
+}
+
+ADMIN.settings = async function(b){
+  const data = S.settings = await api("/api/settings"); const byKey=Object.fromEntries(data.options.map(o=>[o.key,o]));
+  const draft = {}; let group=S.settingsGroup||"scope", query="", errors={};
+  const current=(o)=>o.key in draft?(draft[o.key]===null?o.default:draft[o.key]):o.value;
+  b.innerHTML = `<div class="row" style="margin-bottom:16px"><div class="field"><label>Chercher un réglage</label><input id="sQ" type="search" placeholder="ports, certificat, Slack…"></div>
+      <button class="ghost" id="sExport">Exporter</button><button class="ghost" id="sImport">Importer</button><input type="file" id="sFile" accept="application/json" class="hidden" aria-label="Fichier de réglages"></div>
+    <div class="settings"><nav class="settings-nav" id="sNav" aria-label="Groupes de réglages"></nav><div class="card" id="sBody"></div></div>`;
+  function draw(message){
+    const changed=(o)=>o.key in draft;
+    $("#sNav").innerHTML=data.groups.map(([id,l])=>{ const n=data.options.filter(o=>o.group===id&&changed(o)).length; return `<button data-g="${id}" class="${!query&&id===group?"on":""}">${esc(l)}${n?`<i>${n} modifié${n>1?"s":""}</i>`:""}</button>`; }).join("");
+    const plain=(t)=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    const list=data.options.filter(o=>query?plain(`${o.label} ${o.help} ${data.groups.find(g=>g[0]===o.group)[1]} ${(o.choices||[]).join(" ")}`).includes(plain(query)):o.group===group);
+    const lm=!query&&{ports:"ports",web:"dirbust",discovery:"subdomains",vulns:"vulns",typosquat:"typosquat"}[group];
+    const lv=lm?data.levels[lm].findIndex(l=>Object.entries(l.values).every(([k,v])=>sameValue(current(byKey[k]),v))):-1;
+    $("#sBody").innerHTML=`<h3 style="margin-bottom:6px">${query?`Résultats pour « ${esc(query)} »`:esc(data.groups.find(g=>g[0]===group)[1])}</h3>
+      ${lm?`<div class="opt"><div><label for="sLevel">Niveau${group==="web"?" de la recherche de répertoires":""}</label><div class="help">Remplit plusieurs réglages ci-dessous d'un coup.</div></div><select id="sLevel">${lv<0?`<option value="-1" selected>Sur mesure</option>`:""}${data.levels[lm].map((l,i)=>`<option value="${i}" ${i===lv?"selected":""}>${esc(l.name)}</option>`).join("")}</select></div>`:""}
+      ${list.map(o=>{ const id="opt_"+o.key, dep=o.when&&!sameValue(current(byKey[o.when[0]]),o.when[1]);
+        return `<div class="opt ${dep&&!query?"hidden":""}" data-opt="${o.key}"><div><label for="${id}">${esc(o.label)}</label>${o.unit?` <span class="sm muted">(${o.unit})</span>`:""}
+          ${o.help||o.link?`<div class="help">${esc(o.help||"")}${o.link?` <a href="${safeUrl(o.link)}" target="_blank" rel="noopener">Obtenir une clé</a>`:""}</div>`:""}
+          ${o.type==="secret"?(o.set?`<button class="undo" data-reset="${o.key}">${draft[o.key]===null?"Sera effacée":"Effacer"}</button>`:""):sameValue(current(o),o.default)?"":`<button class="undo" data-reset="${o.key}">Remettre la valeur d'origine</button>`}</div>
+          ${fieldHTML(o,current(o),id)}${errors[o.key]?`<div class="err" role="alert">${esc(errors[o.key])}</div>`:""}</div>`; }).join("")||`<p class="muted">Aucun réglage ne correspond.</p>`}
+      ${!query&&group==="alerts"?`<div class="opt"><div><b>Vérifier</b><div class="help">Envoie un message avec les réglages enregistrés.</div></div><button class="ghost" id="sTest">Envoyer un essai</button></div>`:""}
+      ${!query&&group==="louloute"?`<div class="opt"><div><b>Envoyer maintenant</b><div class="help">Vérifie la liaison enregistrée et envoie l'état de tous les actifs.</div></div><button class="ghost" id="sLink">Envoyer</button></div>`:""}
+      <div class="savebar"><button class="btn" id="sSave" ${Object.keys(draft).length?"":"disabled"}>Enregistrer</button><button class="ghost" id="sCancel" ${Object.keys(draft).length?"":"disabled"}>Annuler</button><div id="sMsg" class="msg ${message?.[0]||""}">${esc(message?.[1]||"")}</div></div>`;
+    $("#sNav").querySelectorAll("button").forEach(x=>x.onclick=()=>{ group=S.settingsGroup=x.dataset.g; query=$("#sQ").value=""; draw(); });
+    for(const o of list){ const el=$("#opt_"+o.key); bindField(o,el,()=>{ const v=readField(o,el);
+        if(o.type==="secret"?!v:sameValue(v,o.value)) delete draft[o.key]; else draft[o.key]=v;
+        $("#sSave").disabled=$("#sCancel").disabled=!Object.keys(draft).length;
+        if(data.options.some(x=>x.when?.[0]===o.key)){ draw(); $("#opt_"+o.key)?.focus(); } }); }
+    $("#sBody").querySelectorAll("[data-reset]").forEach(x=>x.onclick=()=>{ const o=byKey[x.dataset.reset]; if(o.type!=="secret"&&sameValue(o.value,o.default)) delete draft[o.key]; else draft[o.key]=null; draw(); });
+    if(lm) $("#sLevel").onchange=()=>{ for(const [k,v] of Object.entries(data.levels[lm][$("#sLevel").value].values)) if(sameValue(v,byKey[k].value)) delete draft[k]; else draft[k]=v; draw(); $("#sLevel").focus(); };
+    $("#sCancel").onclick=()=>{ for(const k in draft) delete draft[k]; errors={}; draw(); };
+    $("#sSave").onclick=()=>save({values:draft});
+    if($("#sLink")) $("#sLink").onclick=async()=>{ const m=$("#sMsg"); $("#sLink").disabled=true; m.className="msg muted"; m.textContent="Envoi…"; try{ const r=await api("/api/settings/louloute-sync",{method:"POST"}); m.className="msg ok"; m.textContent=`Louloute répond. ${r.assets} actif(s) envoyé(s), ${r.alerts} nouvelle(s) alerte(s), ${r.iocs} nouvel(s) IOC.`; }catch(e){ m.className="msg err"; m.textContent=e.message; } $("#sLink").disabled=false; };
+    if($("#sTest")) $("#sTest").onclick=async()=>{ const m=$("#sMsg"); m.className="msg muted"; m.textContent="Envoi…"; try{ const r=await api("/api/settings/test-alert",{method:"POST"}); m.className="msg ok"; m.textContent="Envoyé : "+r.sent.join(", "); }catch(e){ m.className="msg err"; m.textContent=e.message; } };
+  }
+  async function save(body){
+    try{ const fresh=await api("/api/settings",{method:"PUT",body}); Object.assign(data,fresh); for(const o of fresh.options) byKey[o.key]=o; for(const k in draft) delete draft[k]; errors={}; await loadConfig(); draw(["ok","Enregistré."]); }
+    catch(e){ errors=e.errors||{}; const first=Object.keys(errors)[0]; if(byKey[first]&&!query) group=byKey[first].group; draw(["err",first&&!byKey[first]?`${first} : ${errors[first]}`:e.message]); }
+  }
+  $("#sQ").oninput=()=>{ query=$("#sQ").value.trim(); draw(); };
+  // Les clés et mots de passe ne sortent jamais du serveur : l'export ne les contient pas.
+  $("#sExport").onclick=()=>download("quintus-reglages.json",JSON.stringify({values:Object.fromEntries(data.options.filter(o=>o.type!=="secret"&&!sameValue(o.value,o.default)).map(o=>[o.key,o.value])),profiles:data.profiles},null,2));
+  $("#sImport").onclick=()=>$("#sFile").click();
+  $("#sFile").onchange=async()=>{ try{ const j=JSON.parse(await $("#sFile").files[0].text()); if(!j.values&&!j.profiles) throw new Error("ce fichier ne vient pas d'un export de Quintus");
+      if(confirm("Remplacer les réglages actuels par ceux de ce fichier ?")) await save({values:j.values||{},profiles:j.profiles}); }catch(e){ draw(["err","Import refusé : "+e.message]); } $("#sFile").value=""; };
+  draw();
+};
+
+ADMIN.profiles = async function(b){
+  const data = S.settings = await api("/api/settings"); const opts=data.options.filter(o=>o.profile), byKey=Object.fromEntries(opts.map(o=>[o.key,o]));
+  const def = data.options.find(o=>o.key==="default_profile").value;
+  const save=async(profiles)=>{ await api("/api/settings",{method:"PUT",body:{values:{},profiles}}); await ADMIN.profiles(b); };
+  b.innerHTML=`<div class="card"><div class="card-head"><h3>Profils de scan</h3><button class="btn sm2" id="pNew">Nouveau profil</button></div>
+    <p class="sm muted" style="margin-bottom:10px">Un profil choisit les modules à lancer. Il peut aussi remplacer certains réglages généraux.</p>
+    <table><thead><tr><th>Profil</th><th>Modules</th><th>Réglages propres</th><th></th></tr></thead><tbody>
+    ${data.profiles.map((p,i)=>`<tr><td><b>${esc(p.name)}</b>${p.id===def?` <span class="badge">par défaut</span>`:""}<div class="sm muted">${esc(p.description)}</div></td><td>${p.modules.length}</td><td class="sm">${Object.keys(p.overrides).map(k=>esc(byKey[k]?.label||k)).join(", ")||"aucun"}</td>
+      <td style="text-align:right"><button class="ghost sm2" data-edit="${i}">Modifier</button> <button class="ghost sm2" data-copy="${i}">Copier</button>${p.id===def||data.profiles.length<2?"":` <button class="ghost sm2" data-rm="${i}">Supprimer</button>`}</td></tr>`).join("")}</tbody></table><div id="pMsg" class="msg"></div></div><div id="pEdit"></div>`;
+  const newId=(name)=>{ const base=name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,30)||"profil"; let id=base,n=2; while(data.profiles.some(p=>p.id===id)) id=`${base}-${n++}`; return id; };
+  function edit(p, index){
+    const state={ mods:new Set(p.modules), over:{...p.overrides} };
+    $("#pEdit").innerHTML=`<div class="card"><div class="card-head"><h3>${index==null?"Nouveau profil":`Modifier « ${esc(p.name)} »`}</h3></div>
+      <div class="row"><div class="field"><label>Nom</label><input id="pName" maxlength="60" value="${esc(p.name)}"></div><div class="field"><label>Description</label><input id="pDesc" maxlength="200" value="${esc(p.description)}"></div></div>
+      <div id="pMods" style="margin-top:12px"></div>
+      <div class="savebar"><button class="btn" id="pSave">Enregistrer le profil</button><button class="ghost" id="pCancel">Annuler</button><div id="peMsg" class="msg"></div></div></div>`;
+    moduleTable($("#pMods"),{ data, state, base:(k)=>byKey[k].value });
+    $("#pCancel").onclick=()=>{ $("#pEdit").innerHTML=""; };
+    $("#pSave").onclick=async()=>{ const next={id:p.id||newId($("#pName").value),name:$("#pName").value,description:$("#pDesc").value,modules:[...state.mods],overrides:state.over};
+      const list=[...data.profiles]; if(index==null) list.push(next); else list[index]=next;
+      try{ await save(list); }catch(e){ $("#peMsg").className="msg err"; $("#peMsg").textContent=e.errors?.profiles||e.message; } };
+    $("#pEdit").scrollIntoView({block:"start"}); $("#pName").focus({preventScroll:true});
+  }
+  $("#pNew").onclick=()=>edit({name:"",description:"",modules:["dns","ports","tls","web"],overrides:{}});
+  b.querySelectorAll("[data-edit]").forEach(x=>x.onclick=()=>edit(data.profiles[x.dataset.edit],+x.dataset.edit));
+  b.querySelectorAll("[data-copy]").forEach(x=>x.onclick=()=>{ const p=data.profiles[x.dataset.copy]; edit({...p,id:"",name:p.name+" (copie)"}); });
+  b.querySelectorAll("[data-rm]").forEach(x=>x.onclick=async()=>{ const p=data.profiles[x.dataset.rm]; if(!confirm(`Supprimer le profil « ${p.name} » ? Les actifs qui l'utilisent passeront au profil par défaut.`)) return; try{ await save(data.profiles.filter(q=>q!==p)); }catch(e){ $("#pMsg").className="msg err"; $("#pMsg").textContent=e.message; } });
+};
+
+ADMIN.users = async function(b){
+  const list = await api("/api/users");
+  const ldap = !!S.config.ldapEnabled;
+  const createCard = ldap
+    ? `<div class="card"><div class="card-head"><h3>Création de comptes locaux</h3><span class="pill">désactivée (LDAP actif)</span></div>
+        <div class="notice warn sm">L'authentification Active Directory (LDAP) est active : la création de comptes « en dur » est bloquée. Les utilisateurs sont provisionnés automatiquement à leur première connexion AD (rôle par défaut : analyste). Un compte administrateur local de secours reste disponible pour l'accès de secours.</div></div>`
+    : `<div class="card"><div class="card-head"><h3>Créer un compte local</h3></div>
+        <div class="row"><div class="field"><label>E-mail</label><input id="uEmail" placeholder="prenom.nom@entreprise.com"></div>
+          <div class="field"><label>Nom affiché</label><input id="uName" placeholder="Prénom Nom"></div>
+          <div class="field"><label>Rôle</label><select id="uRole"><option value="analyst">Analyste</option><option value="admin">Administrateur</option></select></div>
+          <div class="field"><label>Mot de passe</label><input id="uPass" type="password" placeholder="********"></div></div>
+        <button class="btn" id="addU">Créer</button><div id="uMsg" class="msg"></div></div>`;
+  b.innerHTML = createCard + `
+    <div class="card"><div class="card-head"><h3>Comptes (${list.length})</h3></div>
+      <table><thead><tr><th>Utilisateur</th><th>Rôle</th><th>Source</th><th>Statut</th><th></th></tr></thead><tbody>
+      ${list.map(u=>`<tr><td><div>${esc(u.displayName)}</div><div class="sm muted mono">${esc(u.email)}</div></td>
+        <td><select class="inline" data-role="${u.id}"><option value="analyst" ${u.role==="analyst"?"selected":""}>Analyste</option><option value="admin" ${u.role==="admin"?"selected":""}>Admin</option></select></td>
+        <td class="sm">${u.provider==="ldap"?"AD":"local"}</td>
+        <td><button class="badge" data-status="${u.id}">${esc(u.status)}</button></td>
+        <td style="text-align:right"><button class="del" data-deluser="${u.id}">✕</button></td></tr>`).join("")}</tbody></table></div>`;
+  const addU=$("#addU");
+  if(addU) addU.onclick=async()=>{ const msg=$("#uMsg"); try{
+    await api("/api/users",{method:"POST",body:{email:$("#uEmail").value.trim(),displayName:$("#uName").value.trim(),role:$("#uRole").value,password:$("#uPass").value}});
+    S.adminTab="users"; showView("admin"); }catch(e){ msg.className="msg err"; msg.textContent=e.message; } };
+  b.querySelectorAll("[data-role]").forEach(sel=>sel.onchange=()=>api(`/api/users/${sel.dataset.role}/role`,{method:"PATCH",body:{role:sel.value}}).catch(()=>{}));
+  b.querySelectorAll("[data-status]").forEach(btn=>btn.onclick=async()=>{ await api(`/api/users/${btn.dataset.status}/status`,{method:"PATCH"}); showView("admin"); });
+  b.querySelectorAll("[data-deluser]").forEach(btn=>btn.onclick=async()=>{ if(!confirm("Supprimer ce compte ?"))return; try{ await api(`/api/users/${btn.dataset.deluser}`,{method:"DELETE"}); showView("admin"); }catch(e){ alert(e.message); } });
+};
+
+ADMIN.ai = async function(b){
+  const cfg = await api("/api/ai");
+  b.innerHTML = `<div class="card"><div class="card-head"><h3>Assistant IA (optionnel)</h3></div>
+    <div class="notice sm">Analyse en langage naturel des rapports. Désactivé par défaut. La clé est stockée côté serveur et n'est jamais renvoyée à l'interface.</div>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="aiEn" ${cfg.enabled?"checked":""}> Activer l'assistant IA</label>
+    <div class="row"><div class="field"><label>Fournisseur</label><select id="aiProv"><option value="anthropic" ${cfg.provider==="anthropic"?"selected":""}>Anthropic</option><option value="openai" ${cfg.provider==="openai"?"selected":""}>Compatible OpenAI</option></select></div>
+      <div class="field"><label>Modèle</label><input id="aiModel" value="${esc(cfg.model||"")}"></div></div>
+    <div class="field"><label>URL de base (compatible OpenAI, optionnel)</label><input id="aiBase" value="${esc(cfg.base_url||"")}" placeholder="https://api.exemple.com/v1"></div>
+    <div class="field"><label>Clé API ${cfg.has_key?`<span class="ok">(une clé est enregistrée)</span>`:""}</label><input id="aiKey" type="password" placeholder="${cfg.has_key?"•••••••• (laisser vide pour conserver)":"sk-…"}"></div>
+    <button class="btn" id="saveAi">Enregistrer</button> <button class="ghost sm2" id="testAi">Tester</button><div id="aiMsg" class="msg"></div></div>`;
+  $("#saveAi").onclick=async()=>{ const msg=$("#aiMsg"); const body={enabled:$("#aiEn").checked,provider:$("#aiProv").value,model:$("#aiModel").value.trim(),base_url:$("#aiBase").value.trim()}; const k=$("#aiKey").value; if(k) body.api_key=k;
+    try{ await api("/api/ai",{method:"PUT",body}); msg.className="msg ok"; msg.textContent="Enregistré ✓"; S.config.ai_enabled=body.enabled; }catch(e){ msg.className="msg err"; msg.textContent=e.message; } };
+  $("#testAi").onclick=async()=>{ const msg=$("#aiMsg"); msg.className="msg muted"; msg.innerHTML=`<span class="spin"></span> Test…`; try{ const r=await api("/api/ai/test",{method:"POST"}); msg.className="msg ok"; msg.textContent="OK : "+(r.sample||"réponse reçue"); }catch(e){ msg.className="msg err"; msg.textContent=e.message; } };
+};
+
+ADMIN.audit = async function(b){
+  const rows = await api("/api/audit");
+  b.innerHTML = `<div class="card"><div class="card-head"><h3>Journal d'audit</h3><span class="pill">${rows.length}</span></div>
+    ${rows.length?`<table><thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Cible</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr><td class="sm">${fmtDate(r.createdAt)}</td><td class="sm">${esc(r.actor||"—")}</td><td><span class="badge">${esc(r.action)}</span></td><td class="mono sm">${esc(r.target||"—")}</td></tr>`).join("")}</tbody></table>`
+    :`<p class="muted sm">Aucune entrée.</p>`}</div>`;
+};
+
+ADMIN.diagnostic = async function(b){
+  b.innerHTML=`<div class="card muted">Analyse des outils en cours…</div>`;
+  const d = await api("/api/diagnostics");
+  const ok=`<span class="risklvl lvl-faible">OK</span>`, ko=`<span class="risklvl lvl-critique">absent</span>`;
+  const toolRows=d.tools.map(t=>`<tr><td>${esc(t.label)}</td><td>${t.installed?ok:ko}</td><td class="sm mono">${esc(t.version||t.error||"—")}</td></tr>`).join("");
+  const f=d.files;
+  const fRow=(label,obj,extra)=>`<tr><td>${esc(label)}</td><td>${obj.present?ok:ko}</td><td class="sm mono">${esc(obj.path||"—")}${extra?` · ${extra}`:""}</td></tr>`;
+  b.innerHTML=`
+    ${d.vulns_enabled?"":`<div class="notice warn">Le module de vulnérabilités (nuclei + nikto) est <b>désactivé</b>. Activez-le dans « Réglages », puis cochez-le dans « Analyser » — sinon nuclei et nikto ne s'exécutent pas.</div>`}
+    <div class="card"><div class="card-head"><h3>Outils de scan</h3></div>
+      <table><thead><tr><th>Outil</th><th>État</th><th>Version / erreur</th></tr></thead><tbody>${toolRows}</tbody></table>
+      <div class="notice sm" style="margin-top:12px">Un outil « absent » n'a pas pu être installé lors du build (souvent un téléchargement échoué). Le module correspondant s'affiche alors « indisponible » pendant un scan. Reconstruisez l'image (<span class="mono">docker compose build --no-cache</span>) ou voir <span class="mono">docs/DEPLOYMENT.md</span>.</div></div>
+    <div class="card"><div class="card-head"><h3>Ressources</h3></div>
+      <table><thead><tr><th>Ressource</th><th>État</th><th>Emplacement</th></tr></thead><tbody>
+        ${fRow("Wordlist répertoires (ffuf)",f.wordlist_dir,(f.wordlist_dir.entries||0)+" entrées")}
+        ${fRow("Wordlist sous-domaines",f.wordlist_sub,(f.wordlist_sub.entries||0)+" entrées")}
+        ${fRow("Templates nuclei",f.nuclei_templates,"")}
+        ${fRow("Chromium (captures d'écran)",f.chromium,"")}
+        ${fRow("Dossier de données",f.data_dir,"")}
+      </tbody></table></div>`;
+};
+
+/* ===================== Initialisation ===================== */
+(async function init(){
+  await loadConfig();
+  if(await tryResume()) await boot();
+})();
+</script>
+</body>
+</html>

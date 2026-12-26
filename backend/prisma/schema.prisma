@@ -1,0 +1,126 @@
+// Schéma de données — Quintus (ASM). Même moteur que Clementia (PostgreSQL/Prisma).
+// Comptes + réglages + surveillance de la surface d'attaque (actifs, scans,
+// changements) + journal d'audit.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Comptes : gestion mixte locale + LDAP (provisionné à la 1re connexion LDAPS).
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  displayName  String
+  role         String     @default("analyst") // admin | analyst
+  provider     String     @default("local")   // local | ldap
+  passwordHash String?
+  status       String     @default("Actif")   // Actif | Suspendu
+  lastLogin    DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  scanRuns     ScanRun[]
+  auditLogs    AuditLog[]
+}
+
+// Paramètres clé/valeur : portée, ports, type de scan, modules, config IA, clés API.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// Actif surveillé : la cible d'audit récurrent (domaine / IP / URL).
+model Asset {
+  id         String    @id @default(cuid())
+  target     String    @unique
+  type       String    @default("domain") // domain | ip | url
+  label      String?
+  tags       String?                       // CSV libre
+  monitored  Boolean   @default(true)
+  riskScore  Int       @default(0)
+  riskLevel  String    @default("inconnu") // faible | moyen | élevé | critique | inconnu
+  lastScanAt DateTime?
+  profile    String?                       // identifiant de profil ; vide = profil par défaut
+  frequency  String?                       // daily | weekly | monthly | vide = réglage général
+  modules    String    @default("")        // CSV ; vide = modules du profil
+  overrides  Json      @default("{}")      // réglages propres à l'actif
+  moduleRuns Json      @default("{}")      // { module: date du dernier passage }
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  scanRuns   ScanRun[]
+  changes    Change[]
+  ignored    Ignored[]
+}
+
+// Constat accepté ou faux positif : sorti du score et des alertes de l'actif.
+model Ignored {
+  id        String   @id @default(cuid())
+  assetId   String
+  asset     Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  key       String
+  reason    String
+  actor     String?
+  createdAt DateTime @default(now())
+
+  @@unique([assetId, key])
+}
+
+// Exécution d'un scan : rapport complet (JSON) + synthèse dérivée + score.
+model ScanRun {
+  id         String   @id @default(cuid())
+  assetId    String?
+  asset      Asset?   @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  target     String
+  trigger    String   @default("manual") // manual | scheduled
+  status     String   @default("running") // running | done | error
+  modules    String                        // CSV des modules exécutés
+  report     Json?                         // rapport détaillé
+  summary    Json?                         // compteurs (ports, sous-domaines, vulns, exploits…)
+  riskScore  Int      @default(0)
+  riskLevel  String   @default("inconnu")
+  error      String?
+  startedAt  DateTime @default(now())
+  finishedAt DateTime?
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([assetId, startedAt])
+}
+
+// Changement détecté entre deux scans d'un actif (alimente le récap quotidien).
+model Change {
+  id          String   @id @default(cuid())
+  assetId     String
+  asset       Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  scanRunId   String?
+  type        String   // port_new, port_gone, subdomain_new, tech_new, vuln_new,
+                        // exploit_new, cert_expiring, cert_changed, reputation_new, web_changed
+  severity    String   @default("info") // info | low | medium | high | critical
+  title       String
+  detail      String?
+  createdAt   DateTime @default(now())
+  seen        Boolean  @default(false)
+
+  @@index([assetId, createdAt])
+  @@index([createdAt])
+}
+
+// Journal d'audit : traçabilité (qui a scanné/modifié quoi).
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actor     String?  // e-mail au moment de l'action (conservé même si compte supprimé)
+  action    String   // scan.run, asset.create, asset.delete, settings.update, user.create…
+  target    String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
