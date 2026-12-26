@@ -1,0 +1,54 @@
+# ══════════════════════════════════════════════════════════════════════
+#  QUINTUS — MODE DERRIÈRE UN PROXY EXTERNE (HAProxy, Nginx…)
+# ══════════════════════════════════════════════════════════════════════
+#  Pas de Caddy, pas de réseau "edge". Le back-end n'est publié QUE sur
+#  127.0.0.1:8000 : invisible depuis Internet, joignable seulement par le
+#  proxy de l'hôte (HAProxy), qui termine le TLS et route
+#  quintus.exemple.fr vers 127.0.0.1:8000.
+#
+#  Démarrage :
+#    docker compose -f docker-compose.behind-proxy.yml up -d --build
+# ══════════════════════════════════════════════════════════════════════
+
+name: quintus
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: quintus-db
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    container_name: quintus
+    env_file: .env
+    environment:
+      TRUST_PROXY: "true"
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public"
+      TZ: ${TZ:-Europe/Paris}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - quintus_data:/data
+    restart: unless-stopped
+
+volumes:
+  db_data:
+    name: quintus_db_data
+  quintus_data:
+    name: quintus_data

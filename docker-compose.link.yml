@@ -1,0 +1,12 @@
+# Ajoute le réseau partagé avec Louloute. Mis en place par ./link.sh, à la suite du fichier Compose déjà utilisé.
+services:
+  backend:
+    networks:
+      default: {}
+      liaison:
+        aliases: [quintus]
+
+networks:
+  liaison:
+    name: suite-liaison
+    external: true

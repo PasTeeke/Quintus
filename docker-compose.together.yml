@@ -1,0 +1,51 @@
+# Quintus derrière un proxy en conteneur (Caddy, Traefik, nginx).
+# Aucun port publié : le proxy joint l'application sous le nom quintus:8000, sur le réseau Docker « edge ».
+#   ./install.sh --proxy
+
+name: quintus
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: quintus-db
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    container_name: quintus
+    env_file: .env
+    environment:
+      TRUST_PROXY: "true"
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public"
+      TZ: ${TZ:-Europe/Paris}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - quintus_data:/data
+    networks:
+      - default        # pour joindre la base
+      - edge           # pour être joignable par le proxy partagé
+    restart: unless-stopped
+
+networks:
+  edge:
+    external: true
+
+volumes:
+  db_data:
+    name: quintus_db_data
+  quintus_data:
+    name: quintus_data

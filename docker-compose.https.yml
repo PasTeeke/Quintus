@@ -1,0 +1,34 @@
+# Variante HTTPS automatique (Caddy + Let's Encrypt) pour Quintus SEUL, à utiliser
+# AVEC docker-compose.yml :
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+# Prérequis : DOMAIN défini dans .env + un enregistrement DNS A vers ce serveur.
+#
+# Si un proxy occupe déjà les ports 80 et 443 de ce serveur, prenez plutôt
+# docker-compose.shared.yml (voir docs/DEPLOYMENT.md).
+
+services:
+  backend:
+    environment:
+      TRUST_PROXY: "true"
+    ports: !reset []
+
+  caddy:
+    image: caddy:alpine
+    container_name: quintus-caddy
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      TLS_EMAIL: ${SEED_ADMIN_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - quintus_caddy_data:/data
+      - quintus_caddy_config:/config
+    depends_on:
+      - backend
+
+volumes:
+  quintus_caddy_data:
+  quintus_caddy_config:
